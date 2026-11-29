@@ -13,7 +13,7 @@ The Supabase database is currently at revision **`0003_live_voice_foundation`**.
 
 At the start of this task, the process environment did not define `GEVAX_DATABASE_URL`, while `.env`, `.env.example`, and `alembic.ini` selected SQLite. The application default also falls back to SQLite when the variable is absent. This caused prior Alembic inspections to use SQLite rather than Supabase.
 
-The repository directory has no `.git` metadata, so Git status and tracked-file state could not be queried. The project `.gitignore` contains an `.env` ignore rule. No credential was written to `.env.example`, source code, or this report.
+At the start of the configuration repair, this directory had no `.git` metadata. Git was subsequently initialized, and the user pushed the initial `main` branch to the GitHub repository. The project `.gitignore` excludes `.env`, which is not tracked. No credential was written to `.env.example`, source code, or this report.
 
 ## Configuration changes
 
@@ -35,7 +35,11 @@ The existing project already declares and installs `psycopg[binary]`; no depende
 | SSL required | PASS |
 | Credentials configured (not printed) | PASS |
 | `.env` ignore rule present in `.gitignore` | PASS |
-| Git status / tracked status | UNAVAILABLE — this folder has no `.git` directory |
+| `.env` ignored and not tracked | PASS |
+| Git branch / upstream | PASS — `main` tracks `origin/main` |
+| Initial GitHub push | PASS — user-provided PowerShell output confirms `main` was created on `origin` |
+| Current local / remote-tracking commit | One report-update commit ahead; `origin/main` remains at `682a9a4` |
+| Working tree | PASS — clean; the report update is committed locally |
 | PostgreSQL connection | PASS |
 | Read-only `SELECT 1` | PASS |
 
@@ -60,6 +64,12 @@ The read-only connection check used the application’s `Settings` and engine to
 
 `alembic current` reported `PostgresqlImpl` and `0003_live_voice_foundation`. `alembic heads` reported `0007_approval_integration_snapshot (head)`.
 
+## GitHub publication
+
+The local Git repository is initialized on `main` with commit `682a9a4` (`Initial GEVAX project import`). The user’s PowerShell output confirms that this commit was pushed to `origin` and upstream tracking was configured. Local verification showed `HEAD` and `origin/main` at `682a9a4` after that push, with `.env` ignored and absent from the Git index. The SQLite database, virtual environment, and local caches are also excluded by `.gitignore`.
+
+This report was then updated in a local follow-up commit. The Codex terminal could not push it because its outbound GitHub connection failed at the configured proxy. Thus, `main` is one commit ahead of `origin/main`; the report update is committed locally but is not yet on GitHub.
+
 ## Pending migration review
 
 The intervening local migrations are additive and include schema-inspection guards:
@@ -78,5 +88,5 @@ Review the four pending migrations and the remote schema, then decide whether to
 ## Verification limitations
 
 - No test suite was run; verification was limited to sanitized configuration checks, a live read-only `SELECT 1`, and Alembic revision/head inspections.
-- Because the working directory lacks `.git`, this report cannot confirm tracked/untracked status or inspect a Git diff. The `.gitignore` entry itself was checked.
+- Git verification is based on local Git status/ignore checks and the successful initial-push output supplied by the user. The later report-only commit remains local pending a push from a network-enabled terminal.
 - No schema/data operations, migration commands, or provider API calls were performed.
