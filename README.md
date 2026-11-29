@@ -1,0 +1,29 @@
+# GEVAX — From Conversation to Execution
+
+GEVAX means **Gemini Enterprise Voice Automation eXecution**. This repository was empty when Phase 1 discovery began. Phase 2 adds the initial backend foundation and documents the implementation boundary.
+
+## What works now
+
+- FastAPI app, request validation, OpenAPI docs, health and database readiness checks.
+- Versioned strict API contracts, HMAC signed bearer auth, password verification, workspace-scoped records.
+- SQLAlchemy data model and Alembic baseline migration.
+- Workflow graph validation (allowlisted nodes, connection integrity, acyclic order).
+- Explicit request/review approval with self-approval blocked.
+- A real persistent `workspace.task.create` execution tool with execution-step and audit history.
+- Text ingestion and workspace-scoped lexical knowledge lookup.
+- Test suite for schema validation, authentication, tenancy, approvals, execution, and database readiness.
+
+## Not connected yet
+
+Phase 3 adds a local browser voice demo and a backend-to-Gemini Live streaming adapter. The real Gemini stream requires a locally configured API key; no authenticated provider calls have been made yet. Production identity, vector search, document parsing, and third-party connectors remain outside the current implementation. See the [Phase 3 voice report](docs/GEVAX_PHASE_03_GEMINI_LIVE_VOICE.md) and [architecture](docs/ARCHITECTURE.md).
+
+## Get started
+
+See [Local development](docs/LOCAL_DEVELOPMENT.md) for install, environment variables, migrations, seeded identities, test commands, and the end-to-end task workflow. See [API contract](docs/API.md) and [database design](docs/DATABASE.md).
+
+Phase completion: [Phase 1 audit](docs/GEVAX_PHASE_01_AUDIT.md) · [Phase 2 database and backend report](docs/GEVAX_PHASE_02_DATABASE_AND_BACKEND.md) · [Earlier Phase 2 report](docs/PHASE_02_COMPLETION.md).
+
+## License
+
+No license was present in the empty source repository. Choose and add a license before redistributing this project.
+

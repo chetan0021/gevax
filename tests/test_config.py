@@ -1,0 +1,44 @@
+import pytest
+
+from gevax.config import Settings
+
+
+def test_production_requires_strong_auth_secret(monkeypatch):
+    monkeypatch.setenv("GEVAX_ENV", "production")
+    monkeypatch.setenv("GEVAX_AUTH_SECRET", "short")
+    with pytest.raises(ValueError, match="at least 32"):
+        Settings.from_env()
+
+
+def test_development_configuration_defaults(monkeypatch):
+    monkeypatch.delenv("GEVAX_ENV", raising=False)
+    monkeypatch.delenv("GEVAX_AUTH_SECRET", raising=False)
+    monkeypatch.delenv("GEVAX_DATABASE_URL", raising=False)
+    settings = Settings.from_env()
+    assert settings.environment == "development"
+    assert settings.database_url.startswith("sqlite")
+    assert settings.auth_secret
+
+
+def test_single_user_mode_is_explicit_and_development_only(monkeypatch):
+    monkeypatch.setenv("GEVAX_ENV", "development")
+    monkeypatch.setenv("GEVAX_SINGLE_USER_MODE", "true")
+    settings = Settings.from_env()
+    assert settings.single_user_mode is True
+    assert settings.demo_user_email == "owner@localhost"
+    assert settings.demo_workspace_name == "Local Demo"
+
+    monkeypatch.setenv("GEVAX_ENV", "production")
+    monkeypatch.setenv("GEVAX_AUTH_SECRET", "test-secret-with-at-least-thirty-two-chars")
+    monkeypatch.setenv(
+        "GEVAX_DATABASE_URL",
+        "postgresql+psycopg://user:password@localhost:5432/gevax",
+    )
+    with pytest.raises(ValueError, match="only in development"):
+        Settings.from_env()
+
+
+def test_database_pool_settings_validate(monkeypatch):
+    monkeypatch.setenv("GEVAX_DB_POOL_SIZE", "0")
+    with pytest.raises(ValueError, match="pool size"):
+        Settings.from_env()

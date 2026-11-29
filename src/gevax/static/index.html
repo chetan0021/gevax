@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101827" />
+    <title>GEVAX Voice</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div class="brand-mark" aria-hidden="true">G</div>
+        <div>
+          <p class="eyebrow">GEMINI ENTERPRISE VOICE AUTOMATION</p>
+          <h1>Talk it through.</h1>
+          <p class="lede">Speak naturally. Interrupt whenever you need to.</p>
+        </div>
+      </header>
+
+      <nav class="feature-nav" aria-label="GEVAX features">
+        <a href="#voice">Voice</a>
+        <a href="#workflow-builder">Create a workflow draft</a>
+        <button id="workflow-editor-open" class="secondary" type="button">Open visual editor</button>
+        <a href="#workspace-tasks">Workspace tasks</a>
+        <a href="#integrations">Integrations & monitoring</a>
+      </nav>
+
+      <section id="voice" class="voice-card" aria-label="Voice session controls">
+        <div class="status-row">
+          <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+          <span id="status" role="status" aria-live="polite">Ready to connect</span>
+          <span id="latency" class="latency"></span>
+        </div>
+        <div class="controls">
+          <button id="start" class="primary">Start speaking</button>
+          <button id="stop" class="secondary" disabled>Stop session</button>
+        </div>
+        <p class="hint">Microphone audio is streamed live and not saved. Final text transcripts are saved to this voice session.</p>
+      </section>
+
+      <section class="conversation" aria-label="Conversation">
+        <div class="conversation-heading">
+          <h2>Conversation</h2>
+          <span id="session-label">No active session</span>
+        </div>
+        <ol id="messages" class="messages" aria-live="polite"></ol>
+      </section>
+      <section id="workflow-builder" class="conversation workflow-builder" aria-label="Workflow draft builder">
+        <div class="conversation-heading">
+          <h2>Describe a workflow</h2>
+          <span id="workflow-status">Drafts are saved only after validation</span>
+        </div>
+        <label class="sr-only" for="workflow-request">Workflow request or clarification</label>
+        <textarea id="workflow-request" rows="4" maxlength="12000" placeholder="For example: Create a workspace task to prepare the weekly report when I ask for it."></textarea>
+        <div class="controls workflow-controls">
+          <button id="workflow-generate" class="primary">Generate draft</button>
+          <button id="workflow-from-voice" class="secondary" disabled>Use latest voice conversation</button>
+          <button id="workflow-refine" class="secondary" disabled>Refine saved draft</button>
+        </div>
+        <p id="workflow-question" class="hint" role="status" aria-live="polite"></p>
+        <p class="hint">Voice chat is for conversation. Create a draft here, then review it in the visual editor; nothing runs until you approve and run it.</p>
+        <pre id="workflow-result" class="workflow-result" hidden></pre>
+      </section>
+      <section id="workflow-editor" class="conversation workflow-editor" aria-label="Visual workflow editor" hidden>
+        <div class="conversation-heading">
+          <div><h2>Workflow editor</h2><p id="editor-status" class="hint">Load a validated draft to review and edit it.</p></div>
+          <div><select id="workflow-picker" aria-label="Saved workflows"><option value="">Choose a saved workflow</option></select> <button id="workflow-editor-close" class="secondary" type="button">Close editor</button></div>
+        </div>
+        <div class="editor-toolbar controls">
+          <button id="workflow-new" class="secondary">New task workflow</button>
+          <button id="workflow-load" class="secondary">Load selected</button>
+          <button id="workflow-save" class="primary">Save new version</button>
+          <button id="workflow-validate" class="secondary">Validate</button>
+        </div>
+        <label for="editor-name">Workflow name</label>
+        <input id="editor-name" maxlength="200" />
+        <label for="editor-description">Description</label>
+        <textarea id="editor-description" rows="2" maxlength="4000"></textarea>
+        <label for="editor-change-note">Version change note</label>
+        <input id="editor-change-note" maxlength="500" placeholder="What changed in this version?" />
+        <div class="editor-grid">
+          <label>Trigger type
+            <select id="editor-trigger-type"><option>manual</option><option>voice</option><option>event</option><option>schedule</option></select>
+          </label>
+          <label>Trigger details
+            <input id="editor-trigger-description" maxlength="500" placeholder="When should it start?" />
+          </label>
+        </div>
+        <div class="editor-section-heading"><h3>Inputs</h3><button id="editor-add-input" class="secondary">Add input</button></div>
+        <div id="editor-inputs" class="editor-list"></div>
+        <div class="editor-section-heading"><h3>Workflow nodes</h3><div><button id="editor-add-task" class="secondary">Add task action</button> <button id="editor-add-slack" class="secondary">Add Slack message</button> <button id="editor-add-condition" class="secondary">Add condition</button></div></div>
+        <div id="editor-nodes" class="editor-list"></div>
+        <div class="editor-section-heading"><h3>Connections and order</h3><button id="editor-add-edge" class="secondary">Add connection</button></div>
+        <div id="editor-edges" class="editor-list"></div>
+        <details class="editor-details"><summary>Conditions, expected results and failure handling</summary>
+          <label for="editor-conditions">Condition notes (one per line)</label><textarea id="editor-conditions" rows="2"></textarea>
+          <label for="editor-outputs">Expected outputs (one per line)</label><textarea id="editor-outputs" rows="2"></textarea>
+          <label for="editor-failure">What should happen on failure?</label><textarea id="editor-failure" rows="2" maxlength="4000"></textarea>
+        </details>
+        <div class="editor-section-heading"><h3>Saved versions</h3><button id="workflow-restore" class="secondary">Restore as a new version</button></div>
+        <select id="workflow-versions" aria-label="Saved workflow versions"><option value="">No versions loaded</option></select>
+        <div class="editor-section-heading"><h3>Review and execution</h3>
+          <div><select id="workflow-approval-picker" aria-label="Approval requests"><option value="">No approval selected</option></select> <button id="workflow-request-approval" class="secondary">Request approval</button> <button id="workflow-approve" class="secondary">Approve selected version</button> <button id="workflow-deny" class="secondary">Deny</button> <button id="workflow-run" class="primary">Run approved version</button></div>
+        </div>
+        <p class="hint">Review shows the exact version, actions, parameters, connected services, and expected effects. In single-user development mode, approval is permitted only after a separate explicit confirmation.</p>
+        <div id="workflow-review" class="editor-review" role="status" aria-live="polite"></div>
+        <div id="workflow-approvals" class="editor-list"></div>
+        <div class="editor-section-heading"><h3>Execution history</h3><button id="workflow-history" class="secondary">Refresh history</button></div>
+        <div id="workflow-executions" class="editor-list"></div>
+      </section>
+      <section id="workspace-tasks" class="conversation" aria-label="Workspace tasks">
+        <div class="conversation-heading"><h2>Workspace tasks</h2><button id="tasks-refresh" class="secondary" type="button">Refresh tasks</button></div>
+        <p id="tasks-status" class="hint" role="status" aria-live="polite">Loading tasks…</p>
+        <ul id="tasks-list" class="task-list"></ul>
+      </section>
+      <section id="integrations" class="conversation" aria-label="Integrations and monitoring">
+        <div class="conversation-heading"><h2>Integrations & monitoring</h2><button id="integrations-refresh" class="secondary" type="button">Refresh status</button></div>
+        <p id="integration-status" class="hint" role="status" aria-live="polite">Loading integration catalog…</p>
+        <div id="integrations-list" class="integration-list"></div>
+        <p id="monitoring-summary" class="hint" role="status" aria-live="polite"></p>
+      </section>
+      <p id="error" class="error" role="alert" hidden></p>
+      <footer>Local development voice demo · Runs on your computer</footer>
+    </main>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
