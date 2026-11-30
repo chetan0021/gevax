@@ -523,15 +523,15 @@ body {
 }
 
 .blob-container {
-  width: 420px;
-  height: 420px;
+  width: 250px;
+  height: 250px;
   position: relative;
-  margin: 0 auto 20px;
+  margin: 0 auto 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   /* Atmospheric glow halo behind blob */
-  filter: drop-shadow(0 0 32px rgba(100, 40, 200, 0.35)) drop-shadow(0 0 80px rgba(60, 20, 140, 0.18));
+  filter: drop-shadow(0 0 24px rgba(66, 133, 244, 0.24)) drop-shadow(0 0 54px rgba(124, 58, 237, 0.16));
 }
 
 .voice-controls {
