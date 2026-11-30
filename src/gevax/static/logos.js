@@ -124,7 +124,28 @@ export function getLogo(providerKey, size = 24) {
   }
 
   return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="GEVAX">
-    <rect width="32" height="32" rx="8" fill="#111116"/>
-    <path d="M21 11H13a4 4 0 0 0-4 4v2a4 4 0 0 0 4 4h8a1 1 0 0 0 1-1v-4h-5" stroke="#8B5CF6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <defs>
+      <linearGradient id="gevax-top" x1="16" y1="4" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#EA4335"/>
+        <stop offset="100%" stop-color="#A855F7"/>
+      </linearGradient>
+      <linearGradient id="gevax-right" x1="28" y1="16" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#4285F4"/>
+        <stop offset="100%" stop-color="#6366F1"/>
+      </linearGradient>
+      <linearGradient id="gevax-bottom" x1="16" y1="28" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#34A853"/>
+        <stop offset="100%" stop-color="#06B6D4"/>
+      </linearGradient>
+      <linearGradient id="gevax-left" x1="4" y1="16" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#FBBC05"/>
+        <stop offset="100%" stop-color="#F97316"/>
+      </linearGradient>
+    </defs>
+    <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="rgba(14,14,22,0.9)" stroke="rgba(255,255,255,0.14)"/>
+    <path d="M16 4.5C16.8 11.2 20.8 15.2 27.5 16C20.8 16.8 16.8 20.8 16 27.5C15.2 20.8 11.2 16.8 4.5 16C11.2 15.2 15.2 11.2 16 4.5Z" fill="url(#gevax-right)"/>
+    <path d="M16 4.5C16.8 11.2 20.8 15.2 27.5 16H16V4.5Z" fill="url(#gevax-top)" opacity="0.9"/>
+    <path d="M16 27.5C15.2 20.8 11.2 16.8 4.5 16H16V27.5Z" fill="url(#gevax-bottom)" opacity="0.9"/>
+    <path d="M4.5 16C11.2 15.2 15.2 11.2 16 4.5V16H4.5Z" fill="url(#gevax-left)" opacity="0.92"/>
   </svg>`;
 }
