@@ -504,6 +504,29 @@ function setStatus(text, tone = "idle") {
   }
 }
 
+let micStream = null;
+let captureContext = null;
+let sourceNode = null;
+let workletNode = null;
+let mutedOutput = null;
+
+function scheduleReconnect(error) {
+  if (!shouldReconnect) return;
+  if (reconnectCount >= 5) {
+    setStatus("Connection lost", "idle");
+    if (voiceBlob) voiceBlob.setState("disconnected");
+    if (errorLabel) errorLabel.textContent = error?.message || "The voice session could not reconnect. Start a new session and try again.";
+    return;
+  }
+  reconnectCount++;
+  setStatus(`Reconnecting (${reconnectCount}/5)…`, "busy");
+  if (voiceBlob) voiceBlob.setState("processing");
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    openSocket().catch(scheduleReconnect);
+  }, Math.min(500 * (2 ** (reconnectCount - 1)), 8000));
+}
+
 function openSocket() {
   return new Promise((resolve, reject) => {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
@@ -546,42 +569,24 @@ function openSocket() {
       if (message.type === "error") {
         const msg = message.message || "Voice connection error";
         console.error("GEVAX voice error:", message.code, msg);
-        setStatus("Voice error — reconnect", "idle");
+        shouldReconnect = false;
+        setStatus("Voice connection needs attention", "idle");
         if (voiceBlob) voiceBlob.setState("disconnected");
         if (errorLabel) errorLabel.textContent = msg;
-        // Don't call stopSession here — let onclose handle cleanup
       }
     };
 
     candidate.onerror = (ev) => {
       console.error("WebSocket error:", ev);
-      if (!settled) { settled = true; reject(new Error("Voice connection error.")); }
+      if (!settled) { settled = true; reject(new Error("Could not connect to the voice service.")); }
     };
-    candidate.onclose = (ev) => {
-      if (socket === candidate) {
-        socket = null;
-        // If the socket closed while session was active, clean up UI
-        if (startButton && !startButton.disabled) return; // already stopped
-        stopMicrophone();
-        clearPlayback();
-        if (startButton) startButton.disabled = false;
-        if (stopButton) stopButton.disabled = true;
-        if (ev.code !== 1000 && ev.code !== 1001) {
-          setStatus("Disconnected — click Start speaking to reconnect", "idle");
-          if (voiceBlob) voiceBlob.setState("disconnected");
-        } else {
-          setStatus("Ready to connect", "idle");
-          if (voiceBlob) voiceBlob.setState("idle");
-        }
-      }
+    candidate.onclose = () => {
+      if (socket === candidate) socket = null;
+      if (!shouldReconnect) return;
+      scheduleReconnect(new Error("The voice session could not reconnect. Start a new session and try again."));
     };
   });
 }
-
-let micStream = null;
-let captureContext = null;
-let sourceNode = null;
-let workletNode = null;
 
 async function startMicrophone() {
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -601,22 +606,45 @@ async function startMicrophone() {
   }
   await captureContext.audioWorklet.addModule("/assets/pcm-capture.js");
   sourceNode = captureContext.createMediaStreamSource(micStream);
-  workletNode = new AudioWorkletNode(captureContext, "pcm16-capture");
+  workletNode = new AudioWorkletNode(captureContext, "pcm16-capture", {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [1],
+  });
+  mutedOutput = captureContext.createGain();
+  mutedOutput.gain.value = 0;
 
   workletNode.port.onmessage = (event) => {
+    if (event.data instanceof ArrayBuffer) {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(event.data);
+      }
+      return;
+    }
     if (event.data?.type === "speech_start") {
       window.turnStartedAt = performance.now();
       firstAudioAt = 0;
-      setStatus("Listening · speak naturally", "live");
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "speech_start" }));
+      }
+      setStatus("You are speaking…", "live");
       clearPlayback();
-    } else if (event.data instanceof ArrayBuffer && socket?.readyState === WebSocket.OPEN) {
-      socket.send(event.data);
+    } else if (event.data?.type === "speech_end") {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "audio_stream_end" }));
+      }
+      setStatus("GEVAX is thinking…", "busy");
+      if (voiceBlob) voiceBlob.setState("processing");
     }
   };
-  sourceNode.connect(workletNode);
+  sourceNode.connect(workletNode).connect(mutedOutput).connect(captureContext.destination);
 }
 
 function stopMicrophone() {
+  if (mutedOutput) {
+    try { mutedOutput.disconnect(); } catch {}
+    mutedOutput = null;
+  }
   if (workletNode) {
     try { workletNode.disconnect(); } catch {}
     workletNode = null;
@@ -637,10 +665,12 @@ function stopMicrophone() {
 
 async function startSession() {
   clearPlayback();
+  if (errorLabel) errorLabel.textContent = "";
   setStatus("Connecting voice pipeline…", "busy");
   if (voiceBlob) voiceBlob.setState("processing");
 
   try {
+    await startMicrophone();
     const res = await fetch("/v1/voice-sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -651,26 +681,38 @@ async function startSession() {
     sessionId = data.id;
     if (sessionLabel) sessionLabel.textContent = `Session ${sessionId.slice(0, 8)}`;
 
+    shouldReconnect = true;
     await openSocket();
-    await startMicrophone();
 
     startButton.disabled = true;
     stopButton.disabled = false;
     setStatus("Listening · speak naturally", "live");
     if (voiceBlob) voiceBlob.setState("listening");
   } catch (err) {
-    setStatus("Microphone or connection error");
+    shouldReconnect = false;
+    setStatus("Ready to connect", "idle");
     if (voiceBlob) voiceBlob.setState("disconnected");
     console.error("Start voice session error:", err);
-    alert("Microphone / Voice error: " + (err.message || err));
+    if (errorLabel) errorLabel.textContent = err?.name === "NotAllowedError"
+      ? "Microphone permission was denied. Allow microphone access in your browser and try again."
+      : (err.message || "Microphone or connection error");
     await stopSession();
   }
 }
 
 async function stopSession() {
+  shouldReconnect = false;
+  clearTimeout(reconnectTimer);
   stopMicrophone();
   if (socket) {
-    try { socket.close(); } catch {}
+    try {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "stop" }));
+        socket.close(1000, "User stopped voice session");
+      } else {
+        socket.close();
+      }
+    } catch {}
     socket = null;
   }
   clearPlayback();

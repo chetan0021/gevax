@@ -1,7 +1,7 @@
 /**
  * GEVAX Signature 3D Fluid Voice Blob
- * Smooth low-frequency Simplex displacement + procedural studio MatCap shading.
- * Inspired by 14islands Blobmixer (Fomosphere / Genesys / T-1000) with dark Gemini aesthetics.
+ * High-impact deep magnetic jelly waves (Fomosphere-inspired)
+ * with vivid, dark-depth Gemini iridescent colors on pitch-black.
  */
 
 import * as THREE from "/assets/vendor/three.module.js";
@@ -13,6 +13,8 @@ const VERTEX_SHADER = /* glsl */ `
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
+  varying float vDisp;
+  varying vec3 vLocalPos;
 
   vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
   vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
@@ -60,45 +62,51 @@ const VERTEX_SHADER = /* glsl */ `
     return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
   }
 
-  // Smooth, low-frequency organic displacement (no jagged/rocky high-freq bumps)
+  // Deep sculptural magnetic jelly folds (Fomosphere-style)
   float getDisplacement(vec3 p) {
     float speed =
-      uState < 0.5 ? 0.10 :   // disconnected
-      uState < 1.5 ? 0.24 :   // idle
-      uState < 2.5 ? 0.42 :   // listening
-      uState < 3.5 ? 0.72 :   // processing
-      uState < 4.5 ? 0.52 :   // speaking
-                     0.60;    // interrupted
+      uState < 0.5 ? 0.14 :   // disconnected
+      uState < 1.5 ? 0.36 :   // idle: fluid jelly motion
+      uState < 2.5 ? 0.58 :   // listening: responsive
+      uState < 3.5 ? 0.92 :   // processing: energetic morph
+      uState < 4.5 ? 0.72 :   // speaking: reactive jelly
+                     0.85;    // interrupted
 
     float t = uTime * speed;
 
-    // Two gentle low-frequency waves for silky sculptural lobes
-    float wave1 = snoise(p * 0.62 + vec3(t * 0.35, t * 0.22, -t * 0.28));
-    float wave2 = snoise(p * 0.95 - vec3(t * 0.20, -t * 0.30, t * 0.18)) * 0.28;
-    float combined = clamp(wave1 + wave2, -1.1, 1.1);
+    // Domain warp creates sweeping, twisting magnetic ribbons/folds
+    float warp1 = snoise(p * 0.65 + vec3(t * 0.32, -t * 0.24, t * 0.28));
+    float warp2 = snoise(p * 0.80 - vec3(t * 0.22, t * 0.30, -t * 0.18));
 
+    // Deep sculptural ridges & valleys
+    float fold1 = sin(p.x * 2.1 + p.y * 2.4 + warp1 * 2.6 + t * 0.75);
+    float fold2 = cos(p.z * 2.0 - p.y * 1.8 + warp2 * 2.2 - t * 0.55);
+    float raw = fold1 * 0.58 + fold2 * 0.42;
+
+    // High-impact magnetic wave amplitude
     float amp =
-      uState < 0.5 ? 0.04 :
-      uState < 1.5 ? 0.15 :
-      uState < 2.5 ? 0.20 :
-      uState < 3.5 ? 0.25 :
-      uState < 4.5 ? (0.17 + min(uAudio, 1.0) * 0.28) :
-                     0.24;
+      uState < 0.5 ? 0.08 :
+      uState < 1.5 ? 0.24 :
+      uState < 2.5 ? 0.30 :
+      uState < 3.5 ? 0.35 :
+      uState < 4.5 ? (0.26 + min(uAudio, 1.0) * 0.36) :
+                     0.32;
 
-    return combined * amp;
+    return raw * amp;
   }
 
   void main() {
     float disp = getDisplacement(position);
+    vDisp = disp;
+    vLocalPos = position;
 
-    // Central finite-difference normal recalculation for silky smooth shading
-    float eps = 0.015;
+    // Central finite-difference normal recalculation projected onto tangent plane
+    float eps = 0.014;
     float dX = (getDisplacement(position + vec3(eps, 0.0, 0.0)) - getDisplacement(position - vec3(eps, 0.0, 0.0))) / (2.0 * eps);
     float dY = (getDisplacement(position + vec3(0.0, eps, 0.0)) - getDisplacement(position - vec3(0.0, eps, 0.0))) / (2.0 * eps);
     float dZ = (getDisplacement(position + vec3(0.0, 0.0, eps)) - getDisplacement(position - vec3(0.0, 0.0, eps))) / (2.0 * eps);
 
     vec3 grad = vec3(dX, dY, dZ);
-    // Project gradient onto tangent plane so normal stays accurate
     vec3 tangentGrad = grad - normal * dot(grad, normal);
     vec3 dispNormal = normalize(normal - tangentGrad);
     vNormal = normalize(normalMatrix * dispNormal);
@@ -120,98 +128,85 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
+  varying float vDisp;
+  varying vec3 vLocalPos;
 
   void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(vViewDir);
 
-    // Fresnel for dark glassy depth & rim iridescence
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = pow(1.0 - NdotV, 2.6);
+    float fresnel = pow(1.0 - NdotV, 2.2);
 
-    // Procedural Studio MatCap coordinates from view-space normal
-    vec2 mUV = N.xy;
-    float drift = uTime * 0.22;
+    // Depth factor from displacement: deep valleys = 0.0 (pitch dark), high ridges = 1.0 (vivid)
+    float ridge = smoothstep(-0.28, 0.28, vDisp);
 
-    // Dark Gemini Iridescent Chrome palette:
-    // Deep obsidian base + Gemini Blue, Royal Violet, Ruby/Coral, Amber Gold & Emerald Teal sheen
-    vec3 cObsidian    = vec3(0.025, 0.024, 0.050);
-    vec3 cMidnight    = vec3(0.055, 0.065, 0.175);
-    vec3 cGeminiBlue  = vec3(0.220, 0.480, 0.960);
-    vec3 cRoyalViolet = vec3(0.450, 0.200, 0.850);
-    vec3 cGeminiRed   = vec3(0.880, 0.240, 0.280);
-    vec3 cGeminiGold  = vec3(0.950, 0.680, 0.180);
-    vec3 cGeminiTeal  = vec3(0.120, 0.780, 0.620);
+    // Vivid Gemini Star Colors (saturated jewel tones — no milky grey wash-out)
+    vec3 cPitchBlack  = vec3(0.012, 0.010, 0.030);
+    vec3 cGeminiBlue  = vec3(0.140, 0.440, 1.000); // #2470FF
+    vec3 cGeminiViolet= vec3(0.480, 0.140, 0.960); // #7A24F5
+    vec3 cGeminiRed   = vec3(0.950, 0.200, 0.300); // #F2334D
+    vec3 cGeminiGold  = vec3(1.000, 0.720, 0.120); // #FFB81F
+    vec3 cGeminiTeal  = vec3(0.050, 0.850, 0.680); // #0DD9AD
 
-    // Smooth MatCap directional gradient (silky pearl/chrome transitions)
-    float angle = atan(mUV.y, mUV.x) + sin(drift) * 0.35;
-    float radial = length(mUV);
+    // Flowing iridescent phase across normal + position + time
+    float t = uTime * 0.55;
+    float phase = atan(N.y, N.x) + vLocalPos.z * 1.1 + t;
 
-    // Quadrant-like smooth Gemini color sweep across the curved surface
-    float wBlue   = smoothstep(-0.2, 0.85,  mUV.x * 0.8 + mUV.y * 0.3);
-    float wRed    = smoothstep(-0.1, 0.85,  mUV.y * 0.85 - mUV.x * 0.35);
-    float wGold   = smoothstep(-0.1, 0.85, -mUV.x * 0.85 + mUV.y * 0.15);
-    float wGreen  = smoothstep(-0.1, 0.85, -mUV.y * 0.85 - mUV.x * 0.25);
+    // Smooth 4-quadrant Gemini color blend driven by surface normal + jelly motion
+    float wBlue   = pow(0.5 + 0.5 * cos(phase), 1.6);
+    float wRed    = pow(0.5 + 0.5 * cos(phase - 1.5708), 1.6);
+    float wGold   = pow(0.5 + 0.5 * cos(phase - 3.1416), 1.6);
+    float wTeal   = pow(0.5 + 0.5 * cos(phase - 4.7124), 1.6);
 
-    vec3 geminiSheen =
-      cGeminiBlue  * wBlue  * 0.55 +
-      cGeminiRed   * wRed   * 0.38 +
-      cGeminiGold  * wGold  * 0.28 +
-      cGeminiTeal  * wGreen * 0.36 +
-      cRoyalViolet * (1.0 - radial * 0.5) * 0.32;
+    vec3 geminiColor =
+      cGeminiBlue   * wBlue +
+      cGeminiRed    * wRed  +
+      cGeminiGold   * wGold +
+      cGeminiTeal   * wTeal;
 
-    // Dark obsidian core with smooth Gemini chrome sheen
-    vec3 base = mix(cObsidian, cMidnight, smoothstep(-0.6, 0.8, mUV.y));
-    base = mix(base, geminiSheen, 0.42 + 0.28 * radial);
+    // Normalize & blend with deep Gemini Violet for cohesive richness
+    float wSum = max(wBlue + wRed + wGold + wTeal, 0.001);
+    geminiColor = mix(geminiColor / wSum, cGeminiViolet, 0.28 + 0.18 * sin(t + N.y * 2.0));
 
-    // Studio key softbox reflection (upper-left) for liquid pearl/chrome shine
-    vec3 L1 = normalize(vec3(-0.45, 0.65, 0.78));
-    vec3 H1 = normalize(L1 + V);
-    float softLobe1 = pow(max(dot(N, L1), 0.0), 3.0);
-    float spec1     = pow(max(dot(N, H1), 0.0), 38.0);
-    float sharpSpec = pow(max(dot(N, H1), 0.0), 130.0);
+    // Deep pitch-black / obsidian valleys -> luminous Gemini jelly on ridges
+    vec3 base = mix(cPitchBlack, geminiColor * 0.88, 0.18 + 0.82 * ridge);
 
-    // Secondary rim/fill studio light (lower-right)
-    vec3 L2 = normalize(vec3(0.65, -0.45, 0.50));
-    vec3 H2 = normalize(L2 + V);
-    float softLobe2 = pow(max(dot(N, L2), 0.0), 2.5);
-    float spec2     = pow(max(dot(N, H2), 0.0), 26.0);
-
-    vec3 color = base;
-    color += mix(cGeminiBlue, cGeminiTeal, 0.45) * softLobe1 * 0.32;
-    color += mix(cGeminiRed, cRoyalViolet, 0.5) * softLobe2 * 0.28;
-
-    // Glossy iridescent liquid-chrome specular highlights
-    color += vec3(0.85, 0.90, 1.00) * spec1 * 0.50;
-    color += vec3(1.00, 0.98, 0.95) * sharpSpec * 0.62;
-    color += mix(cGeminiTeal, cGeminiGold, 0.35) * spec2 * 0.24;
-
-    // Iridescent Fresnel rim cycling subtly through Gemini hues
-    vec3 rimTint = mix(
-      mix(cGeminiBlue, cRoyalViolet, 0.5 + 0.5 * sin(angle + drift)),
-      mix(cGeminiTeal, cGeminiRed, 0.5 + 0.5 * cos(angle - drift)),
-      0.5 + 0.5 * sin(mUV.x * 2.0 + drift)
-    );
-    color += rimTint * fresnel * 0.72;
-
-    // State-specific subtle feedback
-    if (uState < 0.5) {
-      // Disconnected: muted dark obsidian
-      color = mix(vec3(0.03, 0.03, 0.05), vec3(0.14, 0.14, 0.22), fresnel * 0.5) + vec3(0.22) * spec1 * 0.3;
+    // Jelly subsurface glow / flash pulse
+    float flash = 0.88 + 0.22 * sin(uTime * 2.2 + vDisp * 6.0);
+    if (uState > 3.5 && uState < 4.5) {
+      flash += min(uAudio, 1.0) * 0.65;
     } else if (uState > 1.5 && uState < 2.5) {
-      // Listening: cool Gemini blue/teal rim lift
-      color += mix(cGeminiBlue, cGeminiTeal, 0.5) * fresnel * 0.30;
-    } else if (uState > 2.5 && uState < 3.5) {
-      // Processing: royal violet/blue shimmer
-      color += mix(cRoyalViolet, cGeminiBlue, 0.5) * fresnel * 0.38;
-    } else if (uState > 3.5 && uState < 4.5) {
-      // Speaking: audio-reactive Gemini iridescent pulse
-      color += mix(cGeminiTeal, cGeminiRed, 0.4) * (0.2 + fresnel * 0.65) * min(uAudio, 1.0) * 0.75;
+      flash += 0.15 * sin(uTime * 3.2);
     }
 
-    // Soft filmic tone-map
-    color = color / (color + vec3(0.85));
-    color = pow(max(color, 0.0), vec3(1.0 / 2.2));
+    // Key lights for glossy wet-jelly highlights (tinted, not grey)
+    vec3 L1 = normalize(vec3(-0.5, 0.7, 0.8));
+    vec3 H1 = normalize(L1 + V);
+    float diff1 = max(dot(N, L1), 0.0);
+    float spec1 = pow(max(dot(N, H1), 0.0), 64.0);
+
+    vec3 L2 = normalize(vec3(0.6, -0.5, 0.5));
+    vec3 H2 = normalize(L2 + V);
+    float spec2 = pow(max(dot(N, H2), 0.0), 40.0);
+
+    vec3 color = base * (0.45 + 0.75 * diff1) * flash;
+
+    // Sharp wet-jelly specular gleams (tinted with Gemini hues + crisp white core)
+    color += mix(geminiColor, vec3(1.0), 0.55) * spec1 * 0.75;
+    color += mix(cGeminiTeal, cGeminiBlue, 0.5) * spec2 * 0.42;
+
+    // Bright iridescent Fresnel rim
+    color += geminiColor * fresnel * (0.85 + 0.35 * ridge);
+
+    // Disconnected state: dark obsidian with faint violet rim
+    if (uState < 0.5) {
+      color = mix(cPitchBlack, vec3(0.18, 0.12, 0.35), fresnel * 0.65) + vec3(0.25) * spec1 * 0.35;
+    }
+
+    // Preserve saturation with soft highlight roll-off (no grey washout)
+    color = color / (color + vec3(0.45));
+    color = pow(max(color, 0.0), vec3(0.92));
 
     gl_FragColor = vec4(color, 0.98);
   }
@@ -230,12 +225,12 @@ export class VoiceBlob {
   _init() {
     if (!this.container) return;
     try {
-      this.width = this.container.clientWidth || 260;
-      this.height = this.container.clientHeight || 260;
+      this.width = this.container.clientWidth || 250;
+      this.height = this.container.clientHeight || 250;
 
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(40, this.width / this.height, 0.1, 100);
-      this.camera.position.z = 5.0;
+      this.camera.position.z = 5.2;
 
       this.renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -247,7 +242,7 @@ export class VoiceBlob {
       this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
       this.container.replaceChildren(this.renderer.domElement);
 
-      this.geometry = new THREE.SphereGeometry(1.38, 128, 128);
+      this.geometry = new THREE.SphereGeometry(1.22, 128, 128);
 
       this.uniforms = {
         uTime: { value: 0.0 },
@@ -278,8 +273,8 @@ export class VoiceBlob {
   _setupResize() {
     this._ro = new ResizeObserver(() => {
       if (!this.container || !this.renderer) return;
-      this.width = this.container.clientWidth || 260;
-      this.height = this.container.clientHeight || 260;
+      this.width = this.container.clientWidth || 250;
+      this.height = this.container.clientHeight || 250;
       this.camera.aspect = this.width / this.height;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(this.width, this.height);
@@ -300,8 +295,8 @@ export class VoiceBlob {
 
     if (this.mesh) {
       const stateVal = this.uniforms?.uState.value ?? 1.0;
-      const rotY = stateVal > 2.5 ? 0.35 : 0.14;
-      const rotX = stateVal > 3.5 ? 0.14 : 0.05;
+      const rotY = stateVal > 2.5 ? 0.42 : 0.18;
+      const rotX = stateVal > 3.5 ? 0.18 : 0.07;
       this.mesh.rotation.y += delta * rotY;
       this.mesh.rotation.x += delta * rotX;
     }
@@ -334,8 +329,8 @@ export class VoiceBlob {
   _init2D() {
     this.container.innerHTML = "";
     const canvas = document.createElement("canvas");
-    canvas.width = this.container.clientWidth || 260;
-    canvas.height = this.container.clientHeight || 260;
+    canvas.width = this.container.clientWidth || 250;
+    canvas.height = this.container.clientHeight || 250;
     this.container.appendChild(canvas);
     const ctx = canvas.getContext("2d");
 
@@ -345,11 +340,12 @@ export class VoiceBlob {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const cx = canvas.width / 2;
       const cy = canvas.height / 2;
-      const r = 68 + (this.state === "speaking" ? this.audioLevel * 28 : Math.sin(t) * 6);
+      const r = 64 + (this.state === "speaking" ? this.audioLevel * 28 : Math.sin(t) * 6);
 
       const grad = ctx.createRadialGradient(cx - 18, cy - 18, 10, cx, cy, r + 24);
-      grad.addColorStop(0, "rgba(124, 58, 237, 0.85)");
-      grad.addColorStop(0.55, "rgba(30, 58, 138, 0.7)");
+      grad.addColorStop(0, "rgba(66, 133, 244, 0.9)");
+      grad.addColorStop(0.45, "rgba(124, 58, 237, 0.85)");
+      grad.addColorStop(0.8, "rgba(234, 67, 53, 0.7)");
       grad.addColorStop(1, "transparent");
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
