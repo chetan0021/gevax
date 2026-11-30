@@ -11,11 +11,12 @@ GEVAX means **Gemini Enterprise Voice Automation eXecution**. This repository wa
 - Explicit request/review approval with self-approval blocked.
 - A real persistent `workspace.task.create` execution tool with execution-step and audit history.
 - Text ingestion and workspace-scoped lexical knowledge lookup.
+- Optional current web search in voice via a backend-only Tavily key, plus no-key Open-Meteo weather lookup. Search is disabled until explicitly configured and uses a free quota cap.
 - Test suite for schema validation, authentication, tenancy, approvals, execution, and database readiness.
 
-## Not connected yet
+## Current limits
 
-Phase 3 adds a local browser voice demo and a backend-to-Gemini Live streaming adapter. The real Gemini stream requires a locally configured API key; no authenticated provider calls have been made yet. Production identity, vector search, document parsing, and third-party connectors remain outside the current implementation. See the [Phase 3 voice report](docs/GEVAX_PHASE_03_GEMINI_LIVE_VOICE.md) and [architecture](docs/ARCHITECTURE.md).
+The local browser voice demo and Gemini Live adapter are implemented. A real voice session requires the backend Gemini key and consumes its provider quota. Current-information lookup uses an optional free search key; weather uses Open-Meteo under its non-commercial terms. Neither provider path received a live API test during the latest implementation. Production identity, vector search, document parsing, and broader third-party connectors remain outside the current implementation. See [voice search and weather setup](docs/GEVAX_FREE_RESOURCES_AND_SEARCH.md), the [Phase 3 voice report](docs/GEVAX_PHASE_03_GEMINI_LIVE_VOICE.md), and [architecture](docs/ARCHITECTURE.md).
 
 ## Get started
 

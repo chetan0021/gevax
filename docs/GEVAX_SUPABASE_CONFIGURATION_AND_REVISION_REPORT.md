@@ -1,13 +1,19 @@
 # GEVAX Supabase Configuration and Revision Report
 
 **Date:** 2026-11-30  
-**Scope:** Persistent local PostgreSQL configuration and read-only remote revision inspection. No remote schema/data writes, migrations, upgrades, or downgrades were run. Credentials and connection identifiers are intentionally omitted.
+**Scope:** Supabase PostgreSQL configuration and remote revision verification, updated after a local migration-test safety incident. Credentials are intentionally omitted.
 
 ## Summary
 
-The project’s persistent `GEVAX_DATABASE_URL` now selects PostgreSQL through the Supabase Session Pooler, with SSL required. Application settings and Alembic both load the repository-root `.env` explicitly while preserving process-environment precedence. A read-only `SELECT 1` succeeded.
+The project’s persistent `GEVAX_DATABASE_URL` selects PostgreSQL through the Supabase Session Pooler, with SSL required. Application settings and Alembic load the repository-root `.env` explicitly while preserving process-environment precedence. A read-only `SELECT 1` succeeded.
 
-The Supabase database is currently at revision **`0003_live_voice_foundation`**. The local Alembic head is **`0007_approval_integration_snapshot`**. They do **not** match; the remote database is at the parent revision before four local migrations. No migration was applied.
+The Supabase database is currently at revision **`0007_approval_snapshot`**, matching the local Alembic head **`0007_approval_snapshot`**. A read-only schema check confirmed the six columns introduced by revisions 0004–0007.
+
+## Important migration-test incident
+
+A migration test was run with the intention of exercising a temporary SQLite database. That test removed the process-level `GEVAX_DATABASE_URL`, but Alembic then loaded the project `.env` with `override=False` and selected the configured Supabase URL. The test unexpectedly ran the forward migration chain against Supabase. Its later schema assertion inspected only the temporary SQLite database and failed, which initially obscured the remote result. I disclosed this immediately and stopped further migration commands.
+
+A separate read-only follow-up verified the remote revision and the expected PostgreSQL columns. The test has since been corrected to set `GEVAX_DATABASE_URL` explicitly to its temporary SQLite URL before Alembic is invoked. No downgrade, manual SQL, database reset, or subsequent remote write was run. This migration was not intentionally approved before it happened; the incident is recorded here for transparency.
 
 ## Initial configuration problem
 
@@ -38,8 +44,8 @@ The existing project already declares and installs `psycopg[binary]`; no depende
 | `.env` ignored and not tracked | PASS |
 | Git branch / upstream | PASS — `main` tracks `origin/main` |
 | Initial GitHub push | PASS — user-provided PowerShell output confirms `main` was created on `origin` |
-| Current local / remote-tracking commit | One report-update commit ahead; `origin/main` remains at `682a9a4` |
-| Working tree | PASS — clean; the report update is committed locally |
+| Git snapshot from the earlier report-only update | `origin/main` was then at `682a9a4`; that snapshot predates the current free-resource work |
+| Current working-tree state | This follow-up is being committed locally; no push is part of this task |
 | PostgreSQL connection | PASS |
 | Read-only `SELECT 1` | PASS |
 
@@ -49,11 +55,11 @@ Preflight and connection output did not display the connection URL, password, us
 
 | Check | Result |
 |---|---|
-| Remote Supabase Alembic revision | `0003_live_voice_foundation` |
-| Local Alembic head | `0007_approval_integration_snapshot` |
-| Revision match | **NO** |
-| Remote status | Four local revisions behind the local head |
-| Schema/data modified | **NO** |
+| Remote Supabase Alembic revision | `0007_approval_snapshot` |
+| Local Alembic head | `0007_approval_snapshot` |
+| Revision match | **YES** |
+| Schema/data modified | **YES — the forward migration chain ran during the test incident above** |
+| Further remote writes after incident | **NO** |
 
 The read-only connection check used the application’s `Settings` and engine to execute `SELECT 1`. Alembic was then run with these read-only inspections:
 
@@ -62,31 +68,44 @@ The read-only connection check used the application’s `Settings` and engine to
 .\.venv\Scripts\alembic.exe heads
 ```
 
-`alembic current` reported `PostgresqlImpl` and `0003_live_voice_foundation`. `alembic heads` reported `0007_approval_integration_snapshot (head)`.
+The post-incident read-only check reported `PostgresqlImpl` and `0007_approval_snapshot`; local `alembic heads` reports `0007_approval_snapshot (head)`. The remote version now matches local head.
+
+The post-migration schema check found:
+
+| Revision | Column | Type and behavior |
+|---|---|---|
+| 0004 | `workflow_connections.when` | nullable `varchar` |
+| 0004 | `workflow_versions.validation_json` | non-null JSON with `{}` server default |
+| 0005 | `execution_steps.started_at` | nullable timestamp with time zone |
+| 0005 | `execution_steps.finished_at` | nullable timestamp with time zone |
+| 0006 | `workflow_versions.changes_json` | non-null JSON with `{}` server default |
+| 0007 | `approval_requests.integration_snapshot_json` | non-null JSON with `{}` server default |
+
+The affected tables had no existing rows at the time of the post-migration read-only count check. The migration changes are additive; they do not drop or rename existing tables or columns. No downgrade is recommended because rollback would drop these fields.
 
 ## GitHub publication
 
 The local Git repository is initialized on `main` with commit `682a9a4` (`Initial GEVAX project import`). The user’s PowerShell output confirms that this commit was pushed to `origin` and upstream tracking was configured. Local verification showed `HEAD` and `origin/main` at `682a9a4` after that push, with `.env` ignored and absent from the Git index. The SQLite database, virtual environment, and local caches are also excluded by `.gitignore`.
 
-This report was then updated in a local follow-up commit. The Codex terminal could not push it because its outbound GitHub connection failed at the configured proxy. Thus, `main` is one commit ahead of `origin/main`; the report update is committed locally but is not yet on GitHub.
+An earlier report-only update was committed locally but not pushed because the Codex terminal's outbound GitHub connection failed at the configured proxy. The current free-resource implementation is also being kept in a local commit; this task does not push it to GitHub.
 
-## Pending migration review
+## Migration chain and rollback note
 
 The intervening local migrations are additive and include schema-inspection guards:
 
 - **0004 — `0004_phase6_version_validation`:** adds `workflow_connections.when` and `workflow_versions.validation_json`.
 - **0005 — `0005_execution_step_timestamps`:** adds `execution_steps.started_at` and `execution_steps.finished_at`.
 - **0006 — `0006_workflow_version_changes`:** adds `workflow_versions.changes_json`.
-- **0007 — `0007_approval_integration_snapshot`:** adds `approval_requests.integration_snapshot_json`.
+- **0007 — `0007_approval_snapshot`:** adds `approval_requests.integration_snapshot_json`.
 
-Their downgrade functions drop those columns, which would discard data stored in them after an upgrade. No downgrade is recommended. Before a forward migration, back up the database, inspect the actual remote tables/columns for drift, and review the migration SQL/DDL and expected defaults. Applying these migrations is a schema change and requires separate approval; none was attempted here.
+Their downgrade functions drop those columns, which would discard data stored in them. No downgrade is recommended. The remote schema was verified after the forward migration; no database backup was available on the Free plan, as shown in the user's Supabase dashboard screenshot.
 
 ## Recommended next action
 
-Review the four pending migrations and the remote schema, then decide whether to approve a forward `alembic upgrade head` in a separate step. Do not run it until explicitly approved. The current database remains at `0003_live_voice_foundation`.
+No migration action is currently pending: remote and local heads both equal `0007_approval_snapshot`. Do not rerun `alembic upgrade head` as part of routine verification; use `alembic current` and `alembic heads` for read-only checks.
 
 ## Verification limitations
 
-- No test suite was run; verification was limited to sanitized configuration checks, a live read-only `SELECT 1`, and Alembic revision/head inspections.
+- The local SQLite migration test initially failed after unexpectedly selecting Supabase; it now explicitly selects a temporary SQLite database. A successful rerun was recorded in the task session. Do not infer that the original run was isolated.
 - Git verification is based on local Git status/ignore checks and the successful initial-push output supplied by the user. The later report-only commit remains local pending a push from a network-enabled terminal.
-- No schema/data operations, migration commands, or provider API calls were performed.
+- The unintended forward migration is documented above. No later remote writes or provider API calls were performed during the search/weather implementation.

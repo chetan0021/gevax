@@ -22,7 +22,7 @@ No critical code-level credential exposure or cross-workspace connection lookup 
 - `src/gevax/main.py`: integration routes, principal/role dependencies, workflow approval/execution routes and response construction.
 - `src/gevax/contracts.py`: strict request/response models and credential-key rejection for workflow node configuration.
 - `src/gevax/models.py`: `ToolIntegration`, `ApprovalRequest`, workflow, execution and audit persistence.
-- Alembic revisions `0001_initial` through `0007_approval_integration_snapshot` and `alembic/env.py`.
+- Alembic revisions `0001_initial` through `0007_approval_snapshot` and `alembic/env.py`.
 - `src/gevax/static/app.js`, `index.html`, `styles.css`, `workflow-editor.js`.
 - Integration, API, service, framework and migration tests, plus the opt-in PostgreSQL and Gemini Live tests.
 - Phase 7A implementation report and the relevant project documentation.
@@ -93,7 +93,7 @@ Workspace isolation is enforced primarily in application queries. `ToolIntegrati
 
 The current ORM model `ApprovalRequest` maps a non-null JSON field named `integration_snapshot_json`. `request_approval` writes this field, and response-independent execution reads it to compare the approved integration state. Therefore, a deployed database without this column is **not compatible with the current application**: approval reads/writes can fail with a missing-column database error.
 
-Revision **`0007_approval_integration_snapshot`**, down from **`0006_workflow_version_changes`**, adds this JSON column to `approval_requests` with a non-null `{}` server default if it is absent. Its downgrade removes that column. The local migration test applies the full chain to temporary SQLite and verifies the column; this does not prove the Supabase database is at revision 0007.
+Revision **`0007_approval_snapshot`**, down from **`0006_workflow_version_changes`**, adds this JSON column to `approval_requests` with a non-null `{}` server default if it is absent. Its downgrade removes that column. The local migration test applies the full chain to temporary SQLite and verifies the column; this does not prove the Supabase database is at revision 0007.
 
 ### Deployed database status
 

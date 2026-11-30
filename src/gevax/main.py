@@ -125,7 +125,11 @@ app.state.engine = engine
 app.state.SessionLocal = SessionLocal
 app.state.integration_registry = DEFAULT_REGISTRY
 app.state.voice_gateway_factory = lambda current_settings: GeminiLiveGateway(
-    current_settings.gemini_api_key, current_settings.gemini_live_model
+    current_settings.gemini_api_key,
+    current_settings.gemini_live_model,
+    search_enabled=current_settings.gemini_search_enabled,
+    tavily_api_key=current_settings.tavily_api_key,
+    weather_enabled=current_settings.weather_enabled,
 )
 app.state.workflow_generator_factory = lambda current_settings: GeminiWorkflowGenerator(
     current_settings.gemini_api_key,

@@ -11,7 +11,7 @@ The repository used FastAPI, Pydantic, SQLAlchemy, Alembic, and a static HTML/Ja
 
 Slack used `GEVAX_SLACK_WEBHOOK_URL` on the backend and stored only an environment reference, channel label, and one-way credential fingerprint in the database. The approval snapshot already compared the configured credential fingerprint. No OAuth provider, reusable connector registry, generic capability dispatcher, managed credential vault, or dynamic integration catalog existed before this change.
 
-Files inspected included `services.py`, `integrations.py`, `main.py`, `contracts.py`, `models.py`, migration history, frontend assets, Phase 7 documentation, and existing integration/workflow tests. The configured Supabase database was not accessed. Local migration `0007_approval_integration_snapshot` remains **unconfirmed as applied**.
+Files inspected included `services.py`, `integrations.py`, `main.py`, `contracts.py`, `models.py`, migration history, frontend assets, Phase 7 documentation, and existing integration/workflow tests. The configured Supabase database was not accessed. Local migration `0007_approval_snapshot` remains **unconfirmed as applied**.
 
 ### Files created and modified
 
@@ -123,7 +123,7 @@ The integration section now renders provider cards from `/v1/integrations/catalo
 - Existing workflow, approval, execution, execution-step, and audit tables are reused.
 - No model or migration was added or modified.
 - No database connection, `alembic current`, `alembic upgrade`, SQL editor, reset, or Supabase operation was run.
-- Migration `0007_approval_integration_snapshot` remains unconfirmed as applied to the configured database.
+- Migration `0007_approval_snapshot` remains unconfirmed as applied to the configured database.
 - Existing SQLite files were not opened, deleted, or migrated by this phase.
 
 The local regression suite creates in-memory SQLite databases for tests. The three skipped tests are provider/database integrations that require separate credentials or configuration; they are not evidence of a live Slack connection or Supabase schema verification.

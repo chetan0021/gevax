@@ -42,3 +42,25 @@ def test_database_pool_settings_validate(monkeypatch):
     monkeypatch.setenv("GEVAX_DB_POOL_SIZE", "0")
     with pytest.raises(ValueError, match="pool size"):
         Settings.from_env()
+
+
+def test_free_web_features_default_safely_and_validate_flags(monkeypatch):
+    monkeypatch.setenv("GEVAX_SEARCH_ENABLED", "false")
+    monkeypatch.setenv("GEVAX_TAVILY_API_KEY", "")
+    monkeypatch.setenv("GEVAX_WEATHER_ENABLED", "true")
+    defaults = Settings.from_env()
+    assert defaults.gemini_search_enabled is False
+    assert defaults.tavily_api_key == ""
+    assert defaults.weather_enabled is True
+
+    monkeypatch.setenv("GEVAX_SEARCH_ENABLED", "true")
+    monkeypatch.setenv("GEVAX_TAVILY_API_KEY", "local-test-key")
+    monkeypatch.setenv("GEVAX_WEATHER_ENABLED", "false")
+    configured = Settings.from_env()
+    assert configured.gemini_search_enabled is True
+    assert configured.tavily_api_key == "local-test-key"
+    assert configured.weather_enabled is False
+
+    monkeypatch.setenv("GEVAX_WEATHER_ENABLED", "sometimes")
+    with pytest.raises(ValueError, match="GEVAX_WEATHER_ENABLED"):
+        Settings.from_env()

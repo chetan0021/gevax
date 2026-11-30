@@ -181,11 +181,85 @@ async def live_voice(
                 principal,
                 status="active",
             )
-            await websocket.send_json({"type": "session", "status": "active", "model": settings.gemini_live_model})
+            await websocket.send_json({
+                "type": "session", "status": "active", "model": settings.gemini_live_model,
+                "search_enabled": bool(settings.gemini_search_enabled and settings.tavily_api_key),
+                "weather_enabled": bool(settings.weather_enabled),
+            })
             pending_transcripts = {"user": "", "assistant": ""}
+            tool_tasks: dict[str, asyncio.Task] = {}
+            tools_used: set[str] = set()
+            lookup_counts = {"web_search": 0, "get_weather": 0}
+            lookup_epoch = 0
+
+            async def answer_tool(call: dict, event_epoch: int) -> None:
+                function_id = str(call.get("id") or "")
+                name = str(call.get("name") or "")
+                args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                if not function_id or name not in {"web_search", "get_weather"}:
+                    return
+                if name in tools_used:
+                    result = {"error": "Only one lookup of this type is allowed in each user turn."}
+                    await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "unavailable", "message": result["error"], "epoch": event_epoch})
+                    await live.send_function_response(function_id, name, result)
+                    return
+                if lookup_counts[name] >= 5:
+                    result = {"error": "This voice session has reached its five-lookup safety limit for this tool."}
+                    await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "unavailable", "message": result["error"], "epoch": event_epoch})
+                    await live.send_function_response(function_id, name, result)
+                    return
+                tools_used.add(name)
+                lookup_counts[name] += 1
+                if name == "web_search" and not (settings.gemini_search_enabled and settings.tavily_api_key):
+                    result = {"error": "Live web search is not configured."}
+                    await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "unavailable", "epoch": event_epoch})
+                    await live.send_function_response(function_id, name, result)
+                    return
+                if name == "get_weather" and not settings.weather_enabled:
+                    result = {"error": "Weather lookup is disabled."}
+                    await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "unavailable", "epoch": event_epoch})
+                    await live.send_function_response(function_id, name, result)
+                    return
+                await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "searching" if name == "web_search" else "loading", "epoch": event_epoch})
+                ui_message = None
+                try:
+                    from gevax.web_services import LookupError, get_weather, web_search
+
+                    if name == "web_search":
+                        query = args.get("query")
+                        result = await web_search(query, settings.tavily_api_key)
+                        ui_message = {"type": "web_sources", **result, "epoch": event_epoch}
+                    else:
+                        location = args.get("location")
+                        forecast = args.get("forecast", False)
+                        result = await get_weather(location, forecast)
+                        ui_message = {"type": "weather_result", "data": result, "epoch": event_epoch}
+                except LookupError as exc:
+                    result = {"error": str(exc)}
+                    ui_message = {"type": "lookup_status", "lookup": name, "status": "unavailable", "message": str(exc), "epoch": event_epoch}
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - provider failures are surfaced without details
+                    logger.warning("voice_lookup_failed lookup=%s error_type=%s", name, type(exc).__name__)
+                    result = {"error": "The lookup service is temporarily unavailable."}
+                await live.send_function_response(function_id, name, result)
+                if ui_message is None:
+                    ui_message = {"type": "lookup_status", "lookup": name, "status": "unavailable", "message": result["error"], "epoch": event_epoch}
+                await websocket.send_json(ui_message)
 
             async def relay_provider_events() -> None:
+                nonlocal lookup_epoch
                 async for event in live.receive():
+                    for function_id in event.cancelled_function_ids:
+                        task = tool_tasks.pop(str(function_id), None)
+                        if task:
+                            task.cancel()
+                    for call in event.function_calls:
+                        function_id = str(call.get("id") or "")
+                        if function_id:
+                            task = asyncio.create_task(answer_tool(call, lookup_epoch))
+                            tool_tasks[function_id] = task
+                            task.add_done_callback(lambda done, key=function_id: tool_tasks.pop(key, None))
                     if event.resumption_handle:
                         _save_session_state(
                             websocket.app.state.SessionLocal,
@@ -228,7 +302,11 @@ async def live_voice(
                     for chunk in event.audio_chunks:
                         await websocket.send_bytes(chunk)
                     if event.interrupted:
-                        await websocket.send_json({"type": "interrupted"})
+                        lookup_epoch += 1
+                        for task in list(tool_tasks.values()):
+                            task.cancel()
+                        tool_tasks.clear()
+                        await websocket.send_json({"type": "interrupted", "epoch": lookup_epoch})
                     if event.turn_complete:
                         # Some Live model updates omit the final-transcription flag. Flush
                         # the last text at turn completion so history remains usable.
@@ -274,12 +352,24 @@ async def live_voice(
                             continue
                         if control.get("type") == "audio_stream_end":
                             await live.finish_audio_segment()
+                        elif control.get("type") == "speech_start":
+                            lookup_epoch += 1
+                            tools_used.clear()
+                            for task in list(tool_tasks.values()):
+                                task.cancel()
+                            tool_tasks.clear()
+                            await websocket.send_json({"type": "lookup_status", "lookup": "all", "status": "cleared", "epoch": lookup_epoch})
                         elif control.get("type") == "stop":
                             explicit_stop = True
                             break
                 if receiver.done():
                     await receiver
             finally:
+                for task in list(tool_tasks.values()):
+                    task.cancel()
+                if tool_tasks:
+                    await asyncio.gather(*tool_tasks.values(), return_exceptions=True)
+                tool_tasks.clear()
                 if not receiver.done():
                     receiver.cancel()
                     await asyncio.gather(receiver, return_exceptions=True)

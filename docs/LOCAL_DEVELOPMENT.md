@@ -43,6 +43,9 @@ uvicorn gevax.main:app --app-dir src --host 127.0.0.1 --port 8000 --reload
 | `GEVAX_LOG_LEVEL` | `INFO` | Python logging level |
 | `GEVAX_GEMINI_API_KEY` | empty | Server-side Google AI Studio API credential; leave unset until configured locally |
 | `GEVAX_GEMINI_LIVE_MODEL` | `gemini-3.8-live` | Live model used by the backend adapter |
+| `GEVAX_SEARCH_ENABLED` | `false` | Enables optional Tavily basic search only when a backend key is also configured |
+| `GEVAX_TAVILY_API_KEY` | empty | Optional backend-only free-plan search credential; never print or commit it |
+| `GEVAX_WEATHER_ENABLED` | `true` | Enables Open-Meteo weather lookup; no key required; free endpoint is non-commercial only |
 | `GEVAX_GEMINI_WORKFLOW_MODEL` | `gemini-3.8-flash` | Structured text model used to understand and draft workflows |
 | `GEVAX_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated CORS allowlist |
 | `GEVAX_DEMO_OWNER_PASSWORD` | unset | Required only by local seed command; 12+ characters |
@@ -83,4 +86,6 @@ python -c "from gevax.config import Settings; print('Gemini key configured:', bo
 ```
 
 This only confirms that a non-empty value loaded; it does not send a request to Google.
+
+For free current web search, follow [GEVAX free search and weather setup](GEVAX_FREE_RESOURCES_AND_SEARCH.md). No Tavily key is required for weather. The lookup features use bounded provider requests and do not call paid Gemini Search grounding.
 

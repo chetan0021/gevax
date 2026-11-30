@@ -1,6 +1,6 @@
 """Bind workflow approvals to integration configuration.
 
-Revision ID: 0007_approval_integration_snapshot
+Revision ID: 0007_approval_snapshot
 Revises: 0006_workflow_version_changes
 """
 
@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0007_approval_integration_snapshot"
+revision = "0007_approval_snapshot"
 down_revision = "0006_workflow_version_changes"
 branch_labels = None
 depends_on = None

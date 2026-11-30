@@ -165,6 +165,80 @@ def test_mocked_live_socket_streams_audio_transcripts_interrupt_and_saves_histor
         ]
 
 
+def test_mocked_live_search_tool_returns_sources_and_function_result(client, monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from gevax import web_services
+    from gevax.config import Settings
+    from gevax.voice_engine import LiveEvent
+
+    calls = []
+
+    async def fake_search(query, key):
+        calls.append((query, key))
+        return {"query": query, "used": True, "sources": [{
+            "title": "Example source", "url": "https://example.com/current", "snippet": "Evidence"
+        }]}
+
+    monkeypatch.setattr(web_services, "web_search", fake_search)
+
+    class FakeLive:
+        async def receive(self):
+            yield LiveEvent(function_calls=(
+                {"id": "search-call-1", "name": "web_search", "args": {"query": "current AI news"}},
+                {"id": "search-call-2", "name": "web_search", "args": {"query": "repeat search"}},
+            ))
+            await asyncio.Future()
+
+        async def send_history(self, turns):
+            pass
+
+        async def send_function_response(self, function_id, name, response):
+            if not hasattr(self, "function_responses"):
+                self.function_responses = []
+            self.function_responses.append((function_id, name, response))
+
+    live = FakeLive()
+
+    class Gateway:
+        @asynccontextmanager
+        async def connect(self, resumption_handle=None):
+            yield live
+
+    client.app.state.settings = Settings(
+        environment="test", database_url="sqlite://", auth_secret="test-secret-that-is-long-enough",
+        gemini_api_key="mock-only", gemini_search_enabled=True, tavily_api_key="mock-key",
+        weather_enabled=True,
+    )
+    monkeypatch.setattr(client.app.state, "voice_gateway_factory", lambda _settings: Gateway(), raising=False)
+    created = client.post("/v1/voice-sessions", headers=client.member_headers,
+                          json={"schema_version": "v1", "locale": "en"})
+    with client.websocket_connect(
+        f"/v1/voice-sessions/{created.json()['id']}/live", headers=client.member_headers
+    ) as websocket:
+        session_event = websocket.receive_json()
+        assert session_event["search_enabled"] is True
+        assert session_event["weather_enabled"] is True
+        statuses = []
+        source_event = None
+        while source_event is None or "unavailable" not in statuses:
+            event = websocket.receive_json()
+            if event["type"] == "lookup_status":
+                statuses.append(event["status"])
+            if event["type"] == "web_sources":
+                source_event = event
+        assert source_event["sources"][0]["url"] == "https://example.com/current"
+        websocket.send_json({"type": "stop"})
+
+    assert calls == [("current AI news", "mock-key")]
+    assert len(live.function_responses) == 2
+    assert [item[0] for item in live.function_responses] == ["search-call-1", "search-call-2"]
+    assert live.function_responses[0][2]["sources"][0]["title"] == "Example source"
+    assert "Only one lookup" in live.function_responses[1][2]["error"]
+    assert "searching" in statuses
+
+
 def test_rejected_live_resume_falls_back_to_persisted_text_context():
     import asyncio
     from contextlib import asynccontextmanager

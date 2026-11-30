@@ -50,6 +50,9 @@ button:disabled { opacity: .42; cursor: not-allowed; }
 .primary { color: #10283a; background: #72e0c1; }
 .secondary { color: #d9e4f2; background: #26374d; }
 .hint { margin: 0; color: #8598b0; font-size: 12px; line-height: 1.55; }
+.web-context { margin-top: 14px; padding-top: 12px; border-top: 1px solid #25364b; }
+.web-sources { display: grid; gap: 7px; margin: 8px 0 0; padding-left: 20px; color: #9eacc0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.web-sources a { color: #8fdac8; }
 .conversation { margin-top: 22px; min-height: 255px; padding: 20px 24px; }
 .workflow-builder { min-height: 0; }
 .workflow-builder textarea { display: block; width: 100%; margin-top: 18px; resize: vertical; border: 1px solid #344760; border-radius: 12px; padding: 13px 14px; color: #edf2fa; background: #0e1929; font: 14px/1.5 "Segoe UI", Arial, sans-serif; }

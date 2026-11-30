@@ -20,6 +20,9 @@ class Settings:
     log_level: str = "INFO"
     gemini_api_key: str = ""
     gemini_live_model: str = "gemini-3.8-live"
+    gemini_search_enabled: bool = False
+    tavily_api_key: str = ""
+    weather_enabled: bool = True
     gemini_workflow_model: str = "gemini-3.8-flash"
     gemini_workflow_fallback_model: str = "gemini-3.6-flash"
     slack_webhook_url: str = ""
@@ -66,6 +69,12 @@ class Settings:
         if single_user_value not in {"true", "false", "1", "0", "yes", "no"}:
             raise ValueError("GEVAX_SINGLE_USER_MODE must be true or false")
 
+        def boolean_setting(name: str, default: bool) -> bool:
+            raw = os.getenv(name, str(default)).strip().lower()
+            if raw not in {"true", "false", "1", "0", "yes", "no"}:
+                raise ValueError(f"{name} must be true or false")
+            return raw in {"true", "1", "yes"}
+
         def integer_setting(name: str, default: int) -> int:
             try:
                 return int(os.getenv(name, str(default)))
@@ -81,6 +90,9 @@ class Settings:
             log_level=os.getenv("GEVAX_LOG_LEVEL", "INFO").upper(),
             gemini_api_key=os.getenv("GEVAX_GEMINI_API_KEY", ""),
             gemini_live_model=os.getenv("GEVAX_GEMINI_LIVE_MODEL", "gemini-3.8-live"),
+            gemini_search_enabled=boolean_setting("GEVAX_SEARCH_ENABLED", False),
+            tavily_api_key=os.getenv("GEVAX_TAVILY_API_KEY", "").strip(),
+            weather_enabled=boolean_setting("GEVAX_WEATHER_ENABLED", True),
             gemini_workflow_model=os.getenv("GEVAX_GEMINI_WORKFLOW_MODEL", "gemini-3.8-flash"),
             gemini_workflow_fallback_model=os.getenv(
                 "GEVAX_GEMINI_WORKFLOW_FALLBACK_MODEL", "gemini-3.6-flash"

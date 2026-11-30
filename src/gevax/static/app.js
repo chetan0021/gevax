@@ -18,6 +18,37 @@ const errorLabel = document.querySelector("#error");
 const taskList = document.querySelector("#tasks-list");
 const taskStatus = document.querySelector("#tasks-status");
 const integrationStatus = document.querySelector("#integration-status");
+const webInfoStatus = document.querySelector("#web-info-status");
+const webInfoSources = document.querySelector("#web-info-sources");
+let lookupEpoch = 0;
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && url.hostname && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+function showWebSources(message) {
+  webInfoSources.replaceChildren();
+  const sources = Array.isArray(message.sources) ? message.sources : [];
+  webInfoStatus.textContent = sources.length
+    ? `Current web information · Search: “${String(message.query || "").slice(0, 180)}”. Verify details at the sources below.`
+    : "The live search returned no linkable sources for this question.";
+  for (const source of sources) {
+    const href = safeHttpUrl(source.url);
+    if (!href) continue;
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = String(source.title || href).slice(0, 240);
+    item.append(link);
+    if (source.snippet) item.append(document.createTextNode(` — ${String(source.snippet).slice(0, 360)}`));
+    webInfoSources.append(item);
+  }
+}
 
 async function requestIntegration(path, options = {}) {
   const response = await fetch(path, options);
@@ -320,7 +351,38 @@ function openSocket() {
         return;
       }
       const message = JSON.parse(event.data);
-      if (message.type === "session") setStatus("Listening · speak naturally", "live");
+      if (["lookup_status", "web_sources", "weather_result", "interrupted"].includes(message.type)
+          && Number.isInteger(message.epoch)) {
+        if (message.epoch < lookupEpoch) return;
+        lookupEpoch = message.epoch;
+      }
+      if (message.type === "session") {
+        lookupEpoch = 0;
+        setStatus("Listening · speak naturally", "live");
+        webInfoStatus.textContent = `${message.search_enabled ? "Live web search available (free quota applies)" : "Live web search unavailable; ordinary conversation still works"} · ${message.weather_enabled ? "Weather via Open-Meteo" : "Weather lookup disabled"}.`;
+      }
+      if (message.type === "lookup_status") {
+        if (message.status === "cleared") {
+          webInfoSources.replaceChildren();
+          webInfoStatus.textContent = "Looking up information only when needed. Speak to interrupt or ask something new.";
+        } else {
+          const label = message.lookup === "web_search" ? "Live web search" : message.lookup === "get_weather" ? "Weather lookup" : "Lookup";
+          webInfoStatus.textContent = message.status === "searching" || message.status === "loading"
+            ? `${label} in progress…` : `${label} unavailable${message.message ? `: ${message.message}` : "."}`;
+        }
+      }
+      if (message.type === "web_sources") showWebSources(message);
+      if (message.type === "weather_result") {
+        const data = message.data || {};
+        webInfoStatus.textContent = `Weather data for ${String(data.location || "the requested place")} from ${String(data.source || "Open-Meteo")}. Current values were provided to the voice response.`;
+        webInfoSources.replaceChildren();
+        const item = document.createElement("li");
+        const href = safeHttpUrl(data.source_url);
+        if (href) {
+          const link = document.createElement("a"); link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
+          link.textContent = "Open-Meteo weather source and attribution"; item.append(link); webInfoSources.append(item);
+        }
+      }
       if (message.type === "transcript") {
         setPartial(message.role, message.text, message.final);
         if (message.role === "user" && message.final && message.text?.trim()) {
@@ -330,6 +392,8 @@ function openSocket() {
       }
       if (message.type === "interrupted") {
         clearPlayback();
+        webInfoSources.replaceChildren();
+        webInfoStatus.textContent = "Previous lookup cleared after interruption.";
         setStatus("Listening · GEVAX stopped so you can continue", "live");
       }
       if (message.type === "turn_complete") {
@@ -394,6 +458,10 @@ async function startMicrophone() {
     if (data.type === "speech_start") {
       window.turnStartedAt = performance.now();
       latencyLabel.textContent = "";
+      webInfoSources.replaceChildren();
+      lookupEpoch++;
+      webInfoStatus.textContent = "New voice turn started. Previous live sources were cleared.";
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "speech_start" }));
       setStatus("You are speaking…", "live");
     } else if (data.type === "speech_end" && socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "audio_stream_end" }));

@@ -5,12 +5,15 @@ from alembic import command
 
 
 def test_initial_migration_upgrade_and_downgrade(tmp_path, monkeypatch):
-    monkeypatch.delenv("GEVAX_DATABASE_URL", raising=False)
     db_path = tmp_path / "migration-test.sqlite"
+    database_url = f"sqlite:///{db_path.as_posix()}"
+    # env.py loads project .env after the test starts, so set a process-level
+    # SQLite URL to keep this test isolated from any configured remote database.
+    monkeypatch.setenv("GEVAX_DATABASE_URL", database_url)
     cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_path.as_posix()}")
+    cfg.set_main_option("sqlalchemy.url", database_url)
     command.upgrade(cfg, "head")
-    engine = create_engine(f"sqlite:///{db_path.as_posix()}")
+    engine = create_engine(database_url)
     tables = set(inspect(engine).get_table_names())
     assert {
         "workspaces",

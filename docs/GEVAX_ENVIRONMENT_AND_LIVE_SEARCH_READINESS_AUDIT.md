@@ -7,7 +7,7 @@
 
 - The project currently selects SQLite in both its application fallback and Alembic configuration. In the current shell, `GEVAX_DATABASE_URL` is unset; the project `.env` and `alembic.ini` both contain SQLite URLs. This explains why the earlier Alembic check used SQLite.
 - The first stdin command that called bare `load_dotenv()` failed before connecting because `python-dotenv` could not discover a caller path for stdin. The later command explicitly loaded `.env`; that file currently selects SQLite, and Alembic printed `SQLiteImpl`.
-- The local migration head is `0007_approval_integration_snapshot`. The prior read-only SQLite inspection saw revision `0006_workflow_version_changes`; this is not evidence of the Supabase revision.
+- The local migration head is `0007_approval_snapshot`. The prior read-only SQLite inspection saw revision `0006_workflow_version_changes`; this is not evidence of the Supabase revision.
 - GEVAX configures `gemini-3.8-live`. Current official Google documentation lists Google Search grounding as supported for this model and documents enabling it in Live session configuration. GEVAX does not currently enable the tool.
 - The Live adapter forwards audio chunks and transcripts, but discards grounding metadata. The browser plays audio/transcripts but has no UI for sources or a “current web information” indication. Thus users may receive a spoken answer with no visible provenance if grounding were added without further work.
 - Part A’s local source diagnosis is complete, but the actual Supabase revision remains unverified because the configured local file points to SQLite. Part B’s compatibility is verified, while implementation readiness fails because the tool and metadata/UI handling are absent.
@@ -28,7 +28,7 @@ The first command used `load_dotenv()` through stdin. That invocation failed wit
 - Project `.env` `GEVAX_DATABASE_URL`: set to a SQLite backend.
 - `alembic.ini` `sqlalchemy.url`: set to a SQLite backend.
 
-This means the current shell has no process-level override, and either dotenv loading or Alembic’s fallback selects SQLite. The previous output `SQLiteImpl` and revision `0006_workflow_version_changes` are consistent with that. The local Alembic head is `0007_approval_integration_snapshot`.
+This means the current shell has no process-level override, and either dotenv loading or Alembic’s fallback selects SQLite. The previous output `SQLiteImpl` and revision `0006_workflow_version_changes` are consistent with that. The local Alembic head is `0007_approval_snapshot`.
 
 This describes the environment at audit time. A prior shell/process may have differed; the historical command did not print variable provenance. No connection string, host, database user, password, or secret is included in this report.
 
@@ -84,13 +84,13 @@ Then, separately, print the local migration head (this command does not inspect 
 .\.venv\Scripts\alembic.exe heads
 ```
 
-Compare the database revision printed by `current` with local head `0007_approval_integration_snapshot`. If `current` prints `0007_approval_integration_snapshot`, the revisions match. If it prints `0006_workflow_version_changes`, the database is one revision behind. If the first command stops at validation, it has not connected; correct the local `.env` configuration yourself, then rerun the read-only check. Do not run `upgrade`, `downgrade`, reset, or manual SQL as part of this check.
+Compare the database revision printed by `current` with local head `0007_approval_snapshot`. If `current` prints `0007_approval_snapshot`, the revisions match. If it prints `0006_workflow_version_changes`, the database is one revision behind. If the first command stops at validation, it has not connected; correct the local `.env` configuration yourself, then rerun the read-only check. Do not run `upgrade`, `downgrade`, reset, or manual SQL as part of this check.
 
 ### Part A status
 
 - **PASS —** Environment loading, precedence, and the current SQLite selection were identified without displaying URL contents.
 - **BLOCKED —** Supabase’s actual current Alembic revision is not known. The audit did not connect to any database, and the `.env` currently fails the Supabase/PostgreSQL preflight. Use the command above after the project `.env` points to the intended Supabase URL.
-- **PASS —** Local head is `0007_approval_integration_snapshot` (from prior local `alembic heads` inspection).
+- **PASS —** Local head is `0007_approval_snapshot` (from prior local `alembic heads` inspection).
 
 ## Part B — Gemini Live Google Search grounding readiness
 
@@ -154,3 +154,16 @@ The following are current official Google pages retrieved during this audit. Goo
 - A sanitized, read-only configuration inspection classified the process environment as unset and the project `.env`/`alembic.ini` backends as SQLite. It printed no URL fragments or credentials.
 - No test suite was run for this audit. Existing tests inspected include mocked voice event/audio/transcript/interruption/resumption coverage and an opt-in real Gemini integration test. There is no Google Search grounding test coverage.
 - No database connection, database read/write, migration, provider call, credential inspection/output, or external account action occurred.
+
+## Post-audit update — implementation and migration state (2026-11-30)
+
+This audit was originally a read-only snapshot. Subsequent work changed both the migration state and voice tool implementation:
+
+- During a local migration-test run, the intended temporary SQLite URL was not inherited by Alembic. The configured `.env` was loaded and a forward migration ran against Supabase. This was not intentional; the incident is documented in the [Supabase configuration report](GEVAX_SUPABASE_CONFIGURATION_AND_REVISION_REPORT.md). A read-only follow-up confirmed remote revision `0007_approval_snapshot` and the six additive columns. No further remote writes were made.
+- The local migration test now sets its SQLite URL explicitly in the process environment before calling Alembic.
+- GEVAX does not enable native Gemini Google Search grounding. Google’s current pricing text is ambiguous for the Live model relative to the general Free Tier tool table, and individual queries can be billed. Under the no-billing requirement, optional Tavily basic search is implemented behind an off-by-default flag and backend-only key. Open-Meteo weather lookup is implemented without a key, subject to its free, non-commercial terms.
+- The Live session now declares two non-blocking function calls when configured, processes results on the backend, relays the result to Gemini and displays safe source links. This keeps the existing microphone/audio/transcript/resumption path.
+- These provider integrations have mocked coverage only. No live Tavily/Open-Meteo test, real search query, Gemini tool round-trip, or physical microphone test has been performed as part of this update.
+- A single live Open-Meteo request was attempted from this terminal. It failed before reaching the provider with an `httpx.ConnectError` through the configured proxy, so current weather retrieval from this execution environment is **BLOCKED**. No repeated request was made.
+
+See [GEVAX free-resource search and weather documentation](GEVAX_FREE_RESOURCES_AND_SEARCH.md) for current setup, limits and tests.

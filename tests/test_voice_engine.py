@@ -65,3 +65,76 @@ def test_gateway_rejects_missing_key_without_importing_or_connecting():
                 raise AssertionError("No provider session should be opened")
 
     asyncio.run(verify())
+
+
+def test_live_tool_calls_are_normalized_and_function_response_is_sent():
+    class Session:
+        async def receive(self):
+            yield SimpleNamespace(
+                tool_call=SimpleNamespace(function_calls=[
+                    SimpleNamespace(id="fc-1", name="web_search", args={"query": "today"})
+                ]),
+                tool_call_cancellation=None,
+                server_content=None,
+                session_resumption_update=None,
+            )
+
+        async def send_tool_response(self, **kwargs):
+            self.response = kwargs["function_responses"][0]
+
+    session = Session()
+    types = SimpleNamespace(
+        FunctionResponse=lambda **kwargs: SimpleNamespace(**kwargs),
+    )
+    connection = GeminiLiveConnection(session, types)
+
+    async def verify():
+        event = await anext(connection.receive())
+        assert event.function_calls == ({"id": "fc-1", "name": "web_search", "args": {"query": "today"}},)
+        await connection.send_function_response("fc-1", "web_search", {"sources": []})
+        assert session.response.scheduling == "INTERRUPT"
+        assert session.response.response == {"sources": []}
+
+    asyncio.run(verify())
+
+
+def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from google import genai
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.aio = SimpleNamespace(live=SimpleNamespace(connect=self.connect))
+
+        @asynccontextmanager
+        async def connect(self, model, config):
+            seen["model"] = model
+            seen["config"] = config
+            yield SimpleNamespace()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+
+    async def verify():
+        gateway = GeminiLiveGateway("test-key", "gemini-3.8-live", search_enabled=True,
+                                    tavily_api_key="test-tavily", weather_enabled=True)
+        async with gateway.connect():
+            pass
+        assert seen["model"] == "gemini-3.8-live"
+        names = [item["name"] for item in seen["config"]["tools"][0]["function_declarations"]]
+        assert names == ["web_search", "get_weather"]
+        assert all(item["behavior"] == "NON_BLOCKING"
+                   for item in seen["config"]["tools"][0]["function_declarations"])
+
+        disabled = GeminiLiveGateway("test-key", "gemini-3.8-live", search_enabled=True,
+                                     tavily_api_key="", weather_enabled=False)
+        async with disabled.connect():
+            pass
+        assert "tools" not in seen["config"]
+
+    asyncio.run(verify())

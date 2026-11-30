@@ -39,7 +39,7 @@ The Slack adapter accepts only HTTPS Slack webhook hosts and `/services/` paths,
 
 ## Data changes
 
-Migration `0007_approval_integration_snapshot` adds nullable-safe JSON storage (default `{}`) to `approval_requests`. It is additive and does not drop or rewrite existing rows. `ToolIntegration` already existed and is reused; there is no duplicate integration table. Downgrade drops only the new snapshot column and therefore loses approval integration snapshots. Do not downgrade after approvals using Slack unless that loss is acceptable. Existing migrations and data are retained.
+Migration `0007_approval_snapshot` adds nullable-safe JSON storage (default `{}`) to `approval_requests`. It is additive and does not drop or rewrite existing rows. `ToolIntegration` already existed and is reused; there is no duplicate integration table. Downgrade drops only the new snapshot column and therefore loses approval integration snapshots. Do not downgrade after approvals using Slack unless that loss is acceptable. Existing migrations and data are retained.
 
 ## Set up Slack locally (beginner steps)
 

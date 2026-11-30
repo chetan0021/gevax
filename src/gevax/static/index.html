@@ -37,6 +37,10 @@
           <button id="stop" class="secondary" disabled>Stop session</button>
         </div>
         <p class="hint">Microphone audio is streamed live and not saved. Final text transcripts are saved to this voice session.</p>
+        <section class="web-context" aria-label="Live information status">
+          <p id="web-info-status" class="hint" role="status" aria-live="polite">Live web search is unavailable until an optional free search key is configured. Weather lookup uses Open-Meteo when enabled.</p>
+          <ul id="web-info-sources" class="web-sources"></ul>
+        </section>
       </section>
 
       <section class="conversation" aria-label="Conversation">

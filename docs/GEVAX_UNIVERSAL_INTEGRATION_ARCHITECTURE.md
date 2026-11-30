@@ -7,7 +7,7 @@
 
 ## Scope and status
 
-This report reviews the repository's integration boundary and proposes an extensible architecture. It does not implement connectors, create provider accounts, request credentials, query or change the configured Supabase database, or apply migrations. No provider credentials were used for this review. Migration `0007_approval_integration_snapshot` exists in the local Alembic history, but whether it is applied to the configured database remains **unconfirmed**. Do not infer database state from the local migration file.
+This report reviews the repository's integration boundary and proposes an extensible architecture. It does not implement connectors, create provider accounts, request credentials, query or change the configured Supabase database, or apply migrations. No provider credentials were used for this review. Migration `0007_approval_snapshot` exists in the local Alembic history, but whether it is applied to the configured database remains **unconfirmed**. Do not infer database state from the local migration file.
 
 The database and migration review here is limited to local SQLAlchemy models, Alembic source, and application code. The Phase 7 report records the prior automated test evidence; this architecture review did not rerun tests. No Git metadata was available in this workspace (`.git` is absent), so repository branch/commit state could not be verified.
 
