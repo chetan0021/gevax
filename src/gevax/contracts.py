@@ -72,6 +72,29 @@ class KnowledgeDocumentOut(Contract):
     title: str
     status: str
     source_uri: str | None
+    source_filename: str | None = None
+    media_type: str | None = None
+    file_size_bytes: int | None = None
+    page_count: int | None = None
+    ingestion_error: str | None = None
+    deduplicated: bool = False
+
+
+class KnowledgeSourceOut(Contract):
+    document_id: UUID
+    title: str
+    source_uri: str | None = None
+    source_filename: str | None = None
+    page_number: int | None = None
+    chunk_index: int
+    reference: str
+    score: float = Field(ge=-1, le=1)
+    excerpt: str = Field(max_length=1800)
+
+
+class KnowledgeSearchResponse(Contract):
+    query: str
+    results: list[KnowledgeSourceOut] = Field(max_length=10)
 
 
 class WorkflowNodeInput(BaseModel):
@@ -268,6 +291,7 @@ class WorkflowGenerationResponse(Contract):
     clarification_question: str | None = None
     validation: WorkflowValidation | None = None
     workflow: WorkflowOut | None = None
+    knowledge_sources: list[KnowledgeSourceOut] = Field(default_factory=list, max_length=10)
 
 
 class ApprovalCreate(Contract):
@@ -292,7 +316,9 @@ class ExecutionStepOut(Contract):
     id: UUID | None = None
     node_key: str = Field(min_length=1, max_length=80)
     sequence: int = Field(ge=0)
-    status: Literal["queued", "running", "succeeded", "failed", "skipped"]
+    status: Literal[
+        "queued", "running", "succeeded", "failed", "skipped", "outcome_uncertain"
+    ]
     started_at: datetime | None = None
     finished_at: datetime | None = None
     output: dict[str, Any] = Field(default_factory=dict)
@@ -304,7 +330,7 @@ class ExecutionOut(Contract):
     workflow_id: UUID
     workflow_version_id: UUID | None = None
     approval_id: UUID | None = None
-    status: Literal["queued", "running", "succeeded", "failed"]
+    status: Literal["queued", "running", "succeeded", "failed", "outcome_uncertain"]
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error_summary: str | None = None
@@ -355,10 +381,22 @@ class SlackConnectRequest(Contract):
     channel_label: str = Field(min_length=1, max_length=100, pattern=r"^[^\r\n\x00]+$")
 
 
+class IntegrationConnectRequest(Contract):
+    """Connect from local environment configuration; credentials are never accepted in API bodies."""
+
+
 class IntegrationStatusOut(Contract):
     tool_key: str
     display_name: str
-    status: Literal["not_configured", "configured", "connected", "credential_changed", "disconnected", "error"]
+    status: Literal[
+        "not_configured",
+        "configured",
+        "connected",
+        "credential_changed",
+        "disconnected",
+        "reauthorization_required",
+        "error",
+    ]
     channel_label: str | None = None
     last_tested_at: datetime | None = None
 
@@ -387,6 +425,7 @@ class IntegrationProviderOut(Contract):
     description: str
     connector_version: str | None = None
     authentication_method: str
+    configuration_variables: list[str] = Field(default_factory=list, max_length=20)
     documentation_url: str | None = None
     connection_required: bool
     implemented: bool
@@ -400,7 +439,15 @@ class IntegrationConnectionOut(Contract):
     provider_key: str
     integration_id: UUID | None = None
     display_name: str
-    status: Literal["not_configured", "configured", "connected", "credential_changed", "disconnected", "error"]
+    status: Literal[
+        "not_configured",
+        "configured",
+        "connected",
+        "credential_changed",
+        "disconnected",
+        "reauthorization_required",
+        "error",
+    ]
     authentication_method: str
     channel_label: str | None = None
     last_tested_at: datetime | None = None

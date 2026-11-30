@@ -192,6 +192,119 @@ function renderInputs() {
   });
 }
 
+function renderWorkflowMap(definition = workflow) {
+  const container = $("#workflow-map");
+  if (!container || !definition) return;
+  container.replaceChildren();
+
+  const nodes = Array.isArray(definition.nodes) ? definition.nodes : [];
+  const connections = Array.isArray(definition.connections) ? definition.connections : [];
+  const width = Math.max(320, 36 + nodes.length * 252);
+  const height = 168;
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("class", "workflow-map-svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-labelledby", "workflow-map-title");
+
+  const title = document.createElementNS(namespace, "title");
+  title.setAttribute("id", "workflow-map-title");
+  title.textContent = `${definition.name || "Workflow"}: ${nodes.length} nodes and ${connections.length} connections`;
+  svg.append(title);
+
+  const defs = document.createElementNS(namespace, "defs");
+  const marker = document.createElementNS(namespace, "marker");
+  marker.setAttribute("id", "workflow-arrow");
+  marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "8");
+  marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "6");
+  marker.setAttribute("markerHeight", "6");
+  marker.setAttribute("orient", "auto-start-reverse");
+  const arrow = document.createElementNS(namespace, "path");
+  arrow.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+  arrow.setAttribute("fill", "context-stroke");
+  marker.append(arrow);
+  defs.append(marker);
+  svg.append(defs);
+
+  const indexByKey = new Map(nodes.map((node, index) => [node.key, index]));
+  const centerY = 80;
+  connections.forEach((edge) => {
+    const from = indexByKey.get(edge.source);
+    const to = indexByKey.get(edge.target);
+    if (from === undefined || to === undefined) return;
+    const startX = 18 + from * 252 + 204;
+    const endX = 18 + to * 252;
+    const bend = Math.max(28, Math.abs(endX - startX) * 0.42);
+    const path = document.createElementNS(namespace, "path");
+    path.setAttribute("d", `M ${startX} ${centerY} C ${startX + bend} ${centerY}, ${endX - bend} ${centerY}, ${endX} ${centerY}`);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", edge.when === "true" ? "#72e0c1" : edge.when === "false" ? "#f0bd6b" : "#7188a8");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("marker-end", "url(#workflow-arrow)");
+    svg.append(path);
+    if (edge.when) {
+      const branch = document.createElementNS(namespace, "text");
+      branch.setAttribute("x", String((startX + endX) / 2));
+      branch.setAttribute("y", String(centerY - 13));
+      branch.setAttribute("text-anchor", "middle");
+      branch.setAttribute("class", `workflow-map-branch branch-${edge.when}`);
+      branch.textContent = edge.when === "true" ? "YES" : "NO";
+      svg.append(branch);
+    }
+  });
+
+  nodes.forEach((node, index) => {
+    const x = 18 + index * 252;
+    const condition = node.kind === "workflow.condition";
+    const group = document.createElementNS(namespace, "g");
+    group.setAttribute("class", `workflow-map-node${condition ? " condition" : ""}`);
+    const rect = document.createElementNS(namespace, "rect");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", "42");
+    rect.setAttribute("width", "204");
+    rect.setAttribute("height", "76");
+    rect.setAttribute("rx", "13");
+    group.append(rect);
+    const step = document.createElementNS(namespace, "text");
+    step.setAttribute("x", String(x + 14));
+    step.setAttribute("y", "62");
+    step.setAttribute("class", "workflow-map-step");
+    step.textContent = `${condition ? "CONDITION" : "ACTION"} · ${String(index + 1).padStart(2, "0")}`;
+    group.append(step);
+    const keyText = document.createElementNS(namespace, "text");
+    keyText.setAttribute("x", String(x + 14));
+    keyText.setAttribute("y", "88");
+    keyText.setAttribute("class", "workflow-map-key");
+    keyText.textContent = String(node.key || "Untitled node").slice(0, 24);
+    group.append(keyText);
+    const kind = document.createElementNS(namespace, "text");
+    kind.setAttribute("x", String(x + 14));
+    kind.setAttribute("y", "104");
+    kind.setAttribute("class", "workflow-map-kind");
+    kind.textContent = String(node.kind || "unknown action").slice(0, 30);
+    group.append(kind);
+    svg.append(group);
+  });
+
+  if (!nodes.length) {
+    const empty = document.createElementNS(namespace, "text");
+    empty.setAttribute("x", "18");
+    empty.setAttribute("y", "86");
+    empty.setAttribute("class", "workflow-map-empty");
+    empty.textContent = "Add a node to preview the workflow.";
+    svg.append(empty);
+  }
+  container.append(svg);
+  $("#workflow-map-summary").textContent = nodes.length
+    ? `${nodes.length} workflow nodes: ${nodes.map((node, index) => `${index + 1}, ${node.key || "unnamed"}, ${node.kind}`).join("; ")}. ${connections.length} explicit connections.`
+    : "This workflow has no nodes yet.";
+}
+
 function renderNodes() {
   nodeList.replaceChildren();
   workflow.nodes.forEach((node, index) => {
@@ -294,7 +407,7 @@ function renderEditor() {
   renderLines("#editor-conditions", workflow.conditions);
   renderLines("#editor-outputs", workflow.expected_outputs);
   $("#editor-failure").value = workflow.failure_handling;
-  renderInputs(); renderNodes(); renderEdges();
+  renderInputs(); renderNodes(); renderEdges(); renderWorkflowMap();
   editor.hidden = false;
   setButtons();
 }
@@ -454,7 +567,7 @@ async function refreshHistory() {
   const history = $("#workflow-executions");
   history.replaceChildren();
   for (const execution of await api(`/v1/workflows/${workflow.id}/executions`)) {
-    const item = make("div", { className: `editor-status-line${execution.status === "failed" ? " failed" : ""}` });
+    const item = make("div", { className: `editor-status-line${execution.status === "failed" ? " failed" : execution.status === "outcome_uncertain" ? " uncertain" : ""}` });
     item.textContent = `Execution ${execution.status} · version ${versions.find((v) => v.id === execution.workflow_version_id)?.revision ?? "?"} · started ${execution.started_at || "unknown"} · finished ${execution.finished_at || "running"}${execution.error_summary ? ` · ${execution.error_summary}` : ""}\n${execution.steps.map((step) => `${step.sequence ?? ""}${step.sequence ? "." : ""} ${step.node_key}: ${step.status}${step.output?.task_id ? ` (task ${step.output.task_id})` : ""}${step.error ? ` — ${step.error}` : ""}`).join("\n")}`;
     history.append(item);
   }
@@ -533,7 +646,12 @@ async function runApproved() {
     if (!window.confirm(`Run the approved workflow now? This creates the persistent workspace tasks shown here.\n\n${summary}\n\nEach approval can be executed once; there is no automatic retry or undo.`)) return;
     status("Running the approved version…");
     const execution = await api(`/v1/workflows/${workflow.id}/executions?approval_id=${selected.id}`, { method: "POST" });
-    status(execution.status === "succeeded" ? "Execution completed successfully." : `Execution ${execution.status}: ${execution.error_summary || "A step failed; see the execution record."}`, execution.status !== "succeeded");
+    const resultMessage = execution.status === "succeeded"
+      ? "Execution completed successfully."
+      : execution.status === "outcome_uncertain"
+        ? `Outcome uncertain. Check the provider before creating a new approval. ${execution.error_summary || "The provider may have accepted the action."}`
+        : `Execution ${execution.status}: ${execution.error_summary || "A step failed; see the execution record."}`;
+    status(resultMessage, execution.status !== "succeeded");
     await refreshHistory();
     window.dispatchEvent(new Event("gevax:tasks-updated"));
   } catch (error) { status(error.message, true); }
@@ -581,9 +699,15 @@ export function initWorkflowEditor() {
   });
   $("#workflow-editor-close").addEventListener("click", () => { editor.hidden = true; });
   editor.addEventListener("input", (event) => {
+    if (event.target.closest("#editor-nodes,#editor-edges")) {
+      try { renderWorkflowMap(readDefinition()); } catch { /* wait for a valid control value */ }
+    }
     if (event.target.matches("#editor-name,#editor-description,#editor-change-note,#editor-trigger-description,#editor-conditions,#editor-outputs,#editor-failure")) setDirty();
   });
   editor.addEventListener("change", (event) => {
+    if (event.target.closest("#editor-nodes,#editor-edges")) {
+      try { renderWorkflowMap(readDefinition()); } catch { /* wait for a valid control value */ }
+    }
     if (event.target.matches("#editor-trigger-type")) setDirty();
     if (event.target.matches("#workflow-approval-picker")) refreshApprovals().catch((error) => status(error.message, true));
     if (event.target.matches("#workflow-versions")) setButtons();

@@ -76,6 +76,9 @@ def test_weather_uses_named_city_and_returns_available_fields(monkeypatch):
                     "latitude": 12.97, "longitude": 77.59,
                 }]})
             assert params["timezone"] == "auto"
+            assert params["temperature_unit"] == "celsius"
+            assert params["wind_speed_unit"] == "kmh"
+            assert params["precipitation_unit"] == "mm"
             return FakeResponse({
                 "timezone": "Asia/Kolkata",
                 "current": {

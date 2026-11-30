@@ -124,6 +124,41 @@ class KnowledgeDocument(Timestamped, Base):
     content_text: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    source_filename: Mapped[str | None] = mapped_column(String(255))
+    media_type: Mapped[str | None] = mapped_column(String(127))
+    file_size_bytes: Mapped[int | None] = mapped_column(Integer)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    ingestion_error: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_knowledge_documents_id_workspace"),
+        Index("ix_knowledge_documents_workspace_status", "workspace_id", "status"),
+    )
+
+
+class KnowledgeChunk(Timestamped, Base):
+    __tablename__ = "knowledge_chunks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    document_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding_json: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "workspace_id"],
+            ["knowledge_documents.id", "knowledge_documents.workspace_id"],
+            ondelete="CASCADE",
+            name="fk_knowledge_chunks_document_workspace",
+        ),
+        UniqueConstraint("document_id", "chunk_index", name="uq_knowledge_chunks_doc_index"),
+        CheckConstraint("chunk_index >= 0", name="ck_knowledge_chunks_index_nonnegative"),
+        CheckConstraint("embedding_dimensions > 0", name="ck_knowledge_chunks_embedding_dims"),
+        Index("ix_knowledge_chunks_workspace_document", "workspace_id", "document_id"),
+    )
 
 
 class Workflow(Timestamped, Base):
@@ -307,7 +342,77 @@ class ToolIntegration(Timestamped, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     credential_ref: Mapped[str | None] = mapped_column(String(240))
     config_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    __table_args__ = (UniqueConstraint("workspace_id", "tool_key"),)
+    provider_key: Mapped[str | None] = mapped_column(String(80))
+    external_account_id: Mapped[str | None] = mapped_column(String(255))
+    external_account_label: Mapped[str | None] = mapped_column(String(255))
+    granted_scopes_json: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    connection_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="configured", server_default="configured"
+    )
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    last_health_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "tool_key"),
+        Index("uq_tool_integrations_id_workspace", "id", "workspace_id", unique=True),
+    )
+
+
+class IntegrationCredential(Timestamped, Base):
+    """Encrypted provider secret material; plaintext is never stored in this row."""
+
+    __tablename__ = "integration_credentials"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    integration_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    key_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    ciphertext_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["integration_id", "workspace_id"],
+            ["tool_integrations.id", "tool_integrations.workspace_id"],
+            name="fk_integration_credentials_workspace_connection",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "integration_id", "credential_kind", name="uq_integration_credentials_kind"
+        ),
+        CheckConstraint(
+            "credential_kind in ('access_token','refresh_token','provider_secret')",
+            name="ck_integration_credentials_kind",
+        ),
+        Index("ix_integration_credentials_workspace", "workspace_id"),
+    )
+
+
+class OAuthTransaction(Timestamped, Base):
+    """Short-lived, single-use OAuth state and encrypted PKCE verifier."""
+
+    __tablename__ = "oauth_transactions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    initiated_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    provider_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    state_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    redirect_uri: Mapped[str] = mapped_column(String(500), nullable=False)
+    requested_scopes_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    key_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    verifier_nonce_b64: Mapped[str] = mapped_column(String(32), nullable=False)
+    verifier_ciphertext_b64: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("state_hash", name="uq_oauth_transactions_state_hash"),
+        Index("ix_oauth_transactions_workspace_expiry", "workspace_id", "expires_at"),
+        Index("ix_oauth_transactions_provider_expiry", "provider_key", "expires_at"),
+    )
 
 
 class AuditEvent(Timestamped, Base):

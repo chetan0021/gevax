@@ -13,6 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gevax.db import get_session
+from gevax.embeddings import EmbeddingError
+from gevax.knowledge_service import retrieve_knowledge
 from gevax.models import VoiceSession
 from gevax.security import Principal, current_principal
 from gevax.services import add_message
@@ -74,6 +76,25 @@ def _persist_transcript(
             text.strip()[:12000],
             {"source": "gemini_live_transcription"},
         )
+
+
+def _search_workspace_knowledge(factory, workspace_id: str, query: str, embedder) -> list[dict]:
+    with factory() as db:
+        hits = retrieve_knowledge(db, workspace_id, query, limit=5, embedder=embedder)
+        return [
+            {
+                "document_id": hit.document_id,
+                "title": hit.title,
+                "source_uri": hit.source_uri,
+                "source_filename": hit.source_filename,
+                "page_number": hit.page_number,
+                "chunk_index": hit.chunk_index,
+                "reference": hit.reference,
+                "score": round(hit.score, 4),
+                "content": hit.content,
+            }
+            for hit in hits
+        ]
 
 
 def _merge_transcript_text(current: str, fragment: str) -> str:
@@ -183,20 +204,25 @@ async def live_voice(
             )
             await websocket.send_json({
                 "type": "session", "status": "active", "model": settings.gemini_live_model,
-                "search_enabled": bool(settings.gemini_search_enabled and settings.tavily_api_key),
+                "search_enabled": bool(settings.gemini_search_enabled),
+                "search_provider": (
+                    "tavily" if settings.gemini_search_enabled and settings.tavily_api_key
+                    else "google" if settings.gemini_search_enabled
+                    else None
+                ),
                 "weather_enabled": bool(settings.weather_enabled),
             })
             pending_transcripts = {"user": "", "assistant": ""}
             tool_tasks: dict[str, asyncio.Task] = {}
             tools_used: set[str] = set()
-            lookup_counts = {"web_search": 0, "get_weather": 0}
+            lookup_counts = {"web_search": 0, "get_weather": 0, "search_knowledge": 0}
             lookup_epoch = 0
 
             async def answer_tool(call: dict, event_epoch: int) -> None:
                 function_id = str(call.get("id") or "")
                 name = str(call.get("name") or "")
                 args = call.get("args") if isinstance(call.get("args"), dict) else {}
-                if not function_id or name not in {"web_search", "get_weather"}:
+                if not function_id or name not in {"web_search", "get_weather", "search_knowledge"}:
                     return
                 if name in tools_used:
                     result = {"error": "Only one lookup of this type is allowed in each user turn."}
@@ -220,7 +246,12 @@ async def live_voice(
                     await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "unavailable", "epoch": event_epoch})
                     await live.send_function_response(function_id, name, result)
                     return
-                await websocket.send_json({"type": "lookup_status", "lookup": name, "status": "searching" if name == "web_search" else "loading", "epoch": event_epoch})
+                await websocket.send_json({
+                    "type": "lookup_status",
+                    "lookup": name,
+                    "status": "searching" if name in {"web_search", "search_knowledge"} else "loading",
+                    "epoch": event_epoch,
+                })
                 ui_message = None
                 try:
                     from gevax.web_services import LookupError, get_weather, web_search
@@ -229,16 +260,46 @@ async def live_voice(
                         query = args.get("query")
                         result = await web_search(query, settings.tavily_api_key)
                         ui_message = {"type": "web_sources", **result, "epoch": event_epoch}
-                    else:
+                    elif name == "get_weather":
                         location = args.get("location")
                         forecast = args.get("forecast", False)
                         result = await get_weather(location, forecast)
                         ui_message = {"type": "weather_result", "data": result, "epoch": event_epoch}
+                    else:
+                        query = args.get("query")
+                        if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
+                            result = {"error": "Ask a document question between 2 and 500 characters."}
+                            ui_message = {
+                                "type": "lookup_status", "lookup": name, "status": "unavailable",
+                                "message": result["error"], "epoch": event_epoch,
+                            }
+                        else:
+                            results = await asyncio.to_thread(
+                                _search_workspace_knowledge,
+                                websocket.app.state.SessionLocal,
+                                principal.workspace_id,
+                                query,
+                                websocket.app.state.knowledge_embedder,
+                            )
+                            result = {
+                                "results": results,
+                                "message": "" if results else "No relevant workspace document passages were found.",
+                            }
+                            ui_message = {
+                                "type": "knowledge_sources", "query": query,
+                                "results": results, "epoch": event_epoch,
+                            }
                 except LookupError as exc:
                     result = {"error": str(exc)}
                     ui_message = {"type": "lookup_status", "lookup": name, "status": "unavailable", "message": str(exc), "epoch": event_epoch}
                 except asyncio.CancelledError:
                     raise
+                except EmbeddingError as exc:
+                    result = {"error": str(exc)}
+                    ui_message = {
+                        "type": "lookup_status", "lookup": name, "status": "unavailable",
+                        "message": str(exc), "epoch": event_epoch,
+                    }
                 except Exception as exc:  # noqa: BLE001 - provider failures are surfaced without details
                     logger.warning("voice_lookup_failed lookup=%s error_type=%s", name, type(exc).__name__)
                     result = {"error": "The lookup service is temporarily unavailable."}
@@ -267,6 +328,15 @@ async def live_voice(
                             principal,
                             resumption_handle=event.resumption_handle,
                         )
+                    if event.web_sources:
+                        await websocket.send_json({
+                            "type": "web_sources",
+                            "provider": "google_search_grounding",
+                            "query": event.web_search_queries[0] if event.web_search_queries else "Google Search",
+                            "queries": list(event.web_search_queries),
+                            "sources": list(event.web_sources),
+                            "epoch": lookup_epoch,
+                        })
                     if event.input_transcript is not None:
                         pending_transcripts["user"] = _merge_transcript_text(
                             pending_transcripts["user"], event.input_transcript

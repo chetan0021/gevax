@@ -274,3 +274,15 @@ flowchart TD
 - Execution history is retained as durable audit data for the demo; production needs workspace-level retention, export/deletion policy, redaction, and a scheduled cleanup job. Logs must not duplicate transcript or secret content.
 - External credentials are represented only by references; secret storage/provider has not been selected.
 
+## Current implementation update — 2026-11-30
+
+This architecture document records the earlier foundation and contains historical statements that have since changed. The current code now also includes structured workflow generation and editing, approval-bound execution, a provider registry with Slack Incoming Webhooks, optional search and weather tools, and local document extraction/chunking/semantic retrieval. See the current [PS1 knowledge intelligence report](GEVAX_PS1_KNOWLEDGE_INTELLIGENCE.md) and phase reports for verified scope and limitations. The repository remains a FastAPI/SQLAlchemy backend with a static HTML/JavaScript frontend; no React application has been introduced.
+
+The current integration audit, capability inventory, OAuth/credential gaps, official provider setup requirements, and recommended Phase 7B connection-foundation milestone are documented in [GEVAX_UNIVERSAL_INTEGRATION_ARCHITECTURE.md](GEVAX_UNIVERSAL_INTEGRATION_ARCHITECTURE.md#current-integration-status-and-phase-7b-recommendation). Planned providers in that document remain non-executable until their real connector and connection lifecycle are implemented and tested.
+
+The secure connection manager and its un-applied migration proposal are documented in [GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md](GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md). Its OAuth/Google operations are backend service code only; there is no connection UI or callback endpoint yet.
+
+### Deferred final frontend direction
+
+The premium visual redesign is explicitly deferred until functional APIs, workflow execution, integrations, knowledge retrieval, and voice behavior have been validated. Preserve the v0 generation strategy for that later stage. The intended identity is a true-black, cinematic interface with dark indigo, violet, blue, cyan, teal, and selective magenta iridescence. Its signature voice element is an organic glossy 3D blob whose idle, listening, thinking, speaking, interrupted, reconnecting, and error states follow actual application/audio state. Evaluate Three.js / React Three Fiber and a WebGL fallback only in that later stage; do not add those dependencies now. The primary workflow editor remains a 2D node editor, with React Flow / `@xyflow/react` to be evaluated against the existing workflow contracts. Any animation must reflect actual backend status. Use v0 for visual generation, then review and adapt its output while preserving the existing APIs and application shell.
+

@@ -32,13 +32,19 @@ def register_workspace(registry):
     return connector
 
 
-def test_registry_exposes_only_executable_workspace_and_slack_actions():
+def test_registry_exposes_only_executable_workspace_and_implemented_provider_actions():
     catalog = DEFAULT_REGISTRY.tool_catalog()
-    assert set(catalog) == {"workspace.task.create", "slack.message.send"}
+    assert set(catalog) == {
+        "workspace.task.create", "slack.message.send", "telegram.message.send",
+        "github.issue.create", "discord.message.send", "notion.page.create",
+        "google.sheets.rows.append",
+    }
     assert catalog["slack.message.send"]["provider_key"] == "slack"
     assert catalog["slack.message.send"]["integration_key"] == "slack.webhook"
     assert catalog["workspace.task.create"]["provider_key"] == "gevax.workspace"
     assert catalog["workspace.task.create"]["integration_key"] == "workspace.task.create"
+    assert DEFAULT_REGISTRY.capability("telegram.message.send").manifest.idempotency == "not_safe"
+    assert DEFAULT_REGISTRY.capability("github.issue.create").manifest.required_permissions == ["Issues: write"]
 
 
 def test_registry_rejects_duplicate_provider_registration():
@@ -134,7 +140,7 @@ def test_registered_input_model_forbids_extra_fields():
         SlackMessageInput.model_validate({"text": "hello", "url": "https://example.test"})
 
 
-def test_credential_resolver_accepts_only_the_existing_slack_reference():
+def test_credential_resolver_accepts_only_allowlisted_provider_references():
     context = ExecutionContext(
         session=None,
         principal=Principal(user_id="user", workspace_id="workspace", role="owner"),
@@ -145,6 +151,7 @@ def test_credential_resolver_accepts_only_the_existing_slack_reference():
     with pytest.raises(IntegrationFailure, match="unavailable"):
         DEFAULT_CREDENTIAL_RESOLVER.resolve("env:ARBITRARY_SECRET", context)
     assert DEFAULT_CREDENTIAL_RESOLVER.resolve("env:GEVAX_SLACK_WEBHOOK_URL", context) == "secret-value"
+    assert "env:GEVAX_TELEGRAM_BOT_TOKEN" in DEFAULT_CREDENTIAL_RESOLVER.ALLOWED_REFERENCES
 
 
 def test_credential_resolver_missing_secret_returns_safe_error():

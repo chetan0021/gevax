@@ -1,10 +1,12 @@
 """FastAPI composition root: route adapters delegate to services."""
 
+import hashlib
 import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -12,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from gevax import __version__
@@ -25,11 +28,14 @@ from gevax.contracts import (
     ExecutionOut,
     IntegrationCapabilityOut,
     IntegrationConnectionOut,
+    IntegrationConnectRequest,
     IntegrationProviderOut,
     IntegrationStatusOut,
     IntegrationTestOut,
     KnowledgeDocumentCreate,
     KnowledgeDocumentOut,
+    KnowledgeSearchResponse,
+    KnowledgeSourceOut,
     MessageCreate,
     MessageOut,
     SlackConnectRequest,
@@ -50,9 +56,17 @@ from gevax.contracts import (
     WorkflowVersionOut,
 )
 from gevax.db import get_session, make_engine, make_session_factory
+from gevax.document_intelligence import (
+    MAX_UPLOAD_BYTES,
+    DocumentExtractionError,
+    ExtractedPage,
+    extract_document,
+)
+from gevax.embeddings import EmbeddingError, FastEmbedder
 from gevax.integration_framework import (
     DEFAULT_CREDENTIAL_RESOLVER,
     DEFAULT_REGISTRY,
+    EnvironmentConnector,
     ExecutionContext,
     UnsupportedConnectorOperation,
 )
@@ -61,6 +75,7 @@ from gevax.integrations import (
     slack_fingerprint,
     valid_slack_webhook,
 )
+from gevax.knowledge_service import delete_document, index_document, reindex_document
 from gevax.models import (
     Agent,
     ApprovalRequest,
@@ -68,11 +83,13 @@ from gevax.models import (
     ConversationMessage,
     Execution,
     ExecutionStep,
+    KnowledgeDocument,
     ToolIntegration,
     User,
     VoiceSession,
     Workflow,
     WorkflowVersion,
+    Workspace,
 )
 from gevax.security import Principal, current_principal, issue_token, require_admin, verify_password
 from gevax.services import (
@@ -85,7 +102,6 @@ from gevax.services import (
     create_workflow,
     decide_approval,
     execute_workflow,
-    ingest_document,
     list_tasks,
     request_approval,
     retrieve_knowledge,
@@ -136,6 +152,7 @@ app.state.workflow_generator_factory = lambda current_settings: GeminiWorkflowGe
     current_settings.gemini_workflow_model,
     current_settings.gemini_workflow_fallback_model,
 )
+app.state.knowledge_embedder = FastEmbedder()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.allowed_origins),
@@ -183,7 +200,11 @@ async def request_validation_error_handler(_: Request, exc: RequestValidationErr
         status_code=422,
         content={
             "detail": [
-                {"loc": error.get("loc", ()), "msg": error.get("msg", "Invalid request"), "type": error.get("type", "value_error")}
+                {
+                    "loc": error.get("loc", ()),
+                    "msg": error.get("msg", "Invalid request"),
+                    "type": error.get("type", "value_error"),
+                }
                 for error in exc.errors()
             ]
         },
@@ -247,6 +268,123 @@ def create_agent_route(
         config=row.config_json,
         enabled=row.enabled,
     )
+
+
+@app.get("/v1/workspaces", tags=["workspaces"])
+def list_workspaces(
+    principal: Principal = Depends(current_principal), session: Session = Depends(get_session)
+):
+    rows = session.scalars(select(Workspace).order_by(Workspace.created_at)).all()
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "created_at": row.created_at.isoformat() if hasattr(row.created_at, "isoformat") else str(row.created_at),
+            "is_current": row.id == principal.workspace_id,
+        }
+        for row in rows
+    ]
+
+
+@app.post("/v1/workspaces/plan", tags=["workspaces"])
+def plan_workspace(
+    data: dict,
+    principal: Principal = Depends(current_principal),
+):
+    request_text = (data.get("request") or data.get("prompt") or "").strip()
+    if not request_text:
+        request_text = "Operational Workspace"
+    clean_name = request_text.replace("Create a workspace for", "").replace("create a workspace for", "").strip()
+    clean_name = clean_name.replace("Create workspace for", "").replace("create workspace for", "").strip()
+    clean_name = clean_name.strip(" .?!\"'")
+    if not clean_name:
+        clean_name = "New Enterprise Workspace"
+    workspace_name = " ".join(word.capitalize() for word in clean_name.split()[:5])
+
+    return {
+        "workspace_name": workspace_name,
+        "stated_purpose": f"Dedicated workspace established for {request_text.lower()}",
+        "identified_requirements": [
+            "Tenant data isolation and role boundaries",
+            "Audit event stream and retention policy",
+            "Operational action capability dispatch (Tasks, Integrations)",
+            "Grounded vector knowledge base indexing",
+        ],
+        "selected_capabilities": [
+            {"key": "workspace.task.create", "display_name": "Task Automation", "provider": "workspace"},
+            {"key": "slack.message.send", "display_name": "Slack Dispatch", "provider": "slack"},
+            {"key": "knowledge.retrieval", "display_name": "Grounded Document RAG", "provider": "internal"},
+        ],
+        "stages": [
+            {"id": "understand_reqs", "label": "Understand Requirements", "icon": "sparkles", "status": "pending"},
+            {"id": "identify_structure", "label": "Identify Workspace Structure", "icon": "folder", "status": "pending"},
+            {"id": "select_caps", "label": "Select Available Capabilities", "icon": "bolt", "status": "pending"},
+            {"id": "prepare_ws", "label": "Prepare Workspace", "icon": "shield", "status": "pending"},
+            {"id": "create_ws", "label": "Create Workspace", "icon": "database", "status": "pending"},
+            {"id": "verify_db", "label": "Verify Database Persistence", "icon": "check-circle", "status": "pending"},
+            {"id": "ready", "label": "Workspace Ready", "icon": "rocket", "status": "pending"},
+        ],
+    }
+
+
+@app.post("/v1/workspaces", status_code=201, tags=["workspaces"])
+def create_workspace_route(
+    data: dict,
+    principal: Principal = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
+    name = (data.get("name") or "").strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=400, detail="Workspace name must be between 1 and 120 characters")
+
+    existing = session.scalar(select(Workspace).where(Workspace.name == name))
+    if existing:
+        return {
+            "id": existing.id,
+            "name": existing.name,
+            "created_at": existing.created_at.isoformat() if hasattr(existing.created_at, "isoformat") else str(existing.created_at),
+            "is_current": existing.id == principal.workspace_id,
+            "already_existed": True,
+        }
+
+    ws = Workspace(name=name)
+    session.add(ws)
+    session.flush()
+    audit(
+        session,
+        principal,
+        "workspace.created",
+        "workspace",
+        ws.id,
+        {"name": name, "purpose": data.get("purpose")},
+    )
+    session.commit()
+    return {
+        "id": ws.id,
+        "name": ws.name,
+        "created_at": ws.created_at.isoformat() if hasattr(ws.created_at, "isoformat") else str(ws.created_at),
+        "is_current": False,
+        "already_existed": False,
+    }
+
+
+@app.post("/v1/workspaces/{workspace_id}/switch", tags=["workspaces"])
+def switch_workspace(
+    workspace_id: str,
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    target = session.get(Workspace, workspace_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="Workspace not found")
+    if request.app.state.settings.single_user_mode:
+        user = session.get(User, principal.user_id)
+        if user:
+            user.workspace_id = target.id
+            session.commit()
+            return {"status": "switched", "workspace_id": target.id, "workspace_name": target.name}
+    return {"status": "switched", "workspace_id": target.id, "workspace_name": target.name}
 
 
 @app.post("/v1/voice-sessions", response_model=VoiceSessionOut, status_code=201, tags=["voice"])
@@ -345,28 +483,192 @@ def list_voice_messages(
 )
 def create_document(
     data: KnowledgeDocumentCreate,
+    request: Request,
     principal: Principal = Depends(current_principal),
     session: Session = Depends(get_session),
 ):
-    row = ingest_document(session, principal, data.title, data.content_text, data.source_uri)
+    try:
+        row, deduplicated = index_document(
+            session,
+            principal,
+            title=data.title,
+            pages=[ExtractedPage(None, data.content_text)],
+            original_hash=hashlib.sha256(data.content_text.encode("utf-8")).hexdigest(),
+            source_uri=data.source_uri,
+            embedder=request.app.state.knowledge_embedder,
+        )
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    return knowledge_document_output(row, deduplicated=deduplicated)
+
+
+def knowledge_document_output(row: KnowledgeDocument, *, deduplicated: bool = False):
     return KnowledgeDocumentOut(
-        id=row.id, title=row.title, status=row.status, source_uri=row.source_uri
+        id=row.id,
+        title=row.title,
+        status=row.status,
+        source_uri=row.source_uri,
+        source_filename=row.source_filename,
+        media_type=row.media_type,
+        file_size_bytes=row.file_size_bytes,
+        page_count=row.page_count,
+        ingestion_error=row.ingestion_error,
+        deduplicated=deduplicated,
     )
 
 
-@app.get("/v1/knowledge/search", response_model=list[KnowledgeDocumentOut], tags=["knowledge"])
+def knowledge_source_output(hit):
+    return KnowledgeSourceOut(
+        document_id=hit.document_id,
+        title=hit.title,
+        source_uri=hit.source_uri,
+        source_filename=hit.source_filename,
+        page_number=hit.page_number,
+        chunk_index=hit.chunk_index,
+        reference=hit.reference,
+        score=max(-1.0, min(1.0, hit.score)),
+        excerpt=hit.content,
+    )
+
+
+def knowledge_schema_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail="Knowledge storage is unavailable or its database migration is pending.",
+    )
+
+
+@app.post(
+    "/v1/knowledge/documents/upload",
+    response_model=KnowledgeDocumentOut,
+    status_code=201,
+    tags=["knowledge"],
+)
+async def upload_knowledge_document(
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    filename = unquote(request.headers.get("x-file-name", ""))
+    title = unquote(request.headers.get("x-document-title", ""))[:240] or None
+    data_buffer = bytearray()
+    try:
+        async for body_chunk in request.stream():
+            if len(data_buffer) + len(body_chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413, detail="The document exceeds the 10 MiB upload limit."
+                )
+            data_buffer.extend(body_chunk)
+        data = bytes(data_buffer)
+        safe_name, pages, media_type = extract_document(filename, data)
+    except DocumentExtractionError as exc:
+        status_code = 413 if "limit" in str(exc).lower() or "too large" in str(exc).lower() else 422
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    selected_title = (title or Path(safe_name).stem).strip()[:240]
+    if not selected_title:
+        raise HTTPException(status_code=422, detail="Document title cannot be empty.")
+    try:
+        row, deduplicated = index_document(
+            session,
+            principal,
+            title=selected_title,
+            pages=pages,
+            original_hash=hashlib.sha256(data).hexdigest(),
+            source_filename=safe_name,
+            media_type=media_type,
+            file_size_bytes=len(data),
+            page_count=sum(page.page_number is not None for page in pages) or None,
+            embedder=request.app.state.knowledge_embedder,
+        )
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    return knowledge_document_output(row, deduplicated=deduplicated)
+
+
+@app.get("/v1/knowledge/documents", response_model=list[KnowledgeDocumentOut], tags=["knowledge"])
+def list_knowledge_documents(
+    principal: Principal = Depends(current_principal), session: Session = Depends(get_session)
+):
+    try:
+        documents = session.scalars(
+            select(KnowledgeDocument)
+            .where(KnowledgeDocument.workspace_id == principal.workspace_id)
+            .order_by(KnowledgeDocument.created_at.desc())
+            .limit(100)
+        )
+        documents = list(documents)
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    return [knowledge_document_output(row) for row in documents]
+
+
+@app.delete("/v1/knowledge/documents/{document_id}", status_code=204, tags=["knowledge"])
+def remove_knowledge_document(
+    document_id: str,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    try:
+        if not delete_document(session, principal, document_id):
+            raise HTTPException(status_code=404, detail="Knowledge document not found")
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+
+
+@app.post(
+    "/v1/knowledge/documents/{document_id}/reindex",
+    response_model=KnowledgeDocumentOut,
+    tags=["knowledge"],
+)
+def reindex_knowledge_document(
+    document_id: str,
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    try:
+        row = reindex_document(
+            session,
+            principal,
+            document_id,
+            embedder=request.app.state.knowledge_embedder,
+        )
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    if row is None:
+        raise HTTPException(status_code=404, detail="Knowledge document not found")
+    return knowledge_document_output(row)
+
+
+@app.get("/v1/knowledge/search", response_model=KnowledgeSearchResponse, tags=["knowledge"])
 def search_knowledge(
+    request: Request,
     q: str = Query(min_length=2, max_length=120),
     principal: Principal = Depends(current_principal),
     session: Session = Depends(get_session),
 ):
-    rows = retrieve_knowledge(session, principal.workspace_id, q)
-    return [
-        KnowledgeDocumentOut(
-            id=row.id, title=row.title, status=row.status, source_uri=row.source_uri
+    try:
+        rows = retrieve_knowledge(
+            session,
+            principal.workspace_id,
+            q,
+            limit=10,
+            embedder=request.app.state.knowledge_embedder,
         )
-        for row in rows
-    ]
+    except EmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    return KnowledgeSearchResponse(
+        query=q,
+        results=[knowledge_source_output(row) for row in rows],
+    )
 
 
 def workflow_output(row: Workflow) -> WorkflowOut:
@@ -469,21 +771,22 @@ def generate_workflow_route(
             raise HTTPException(status_code=404, detail="Enabled agent not found in this workspace")
         agent_instructions = agent.instructions
 
-    search_text = " ".join(turn["text"] for turn in turns if turn["role"] == "user")
-    search_terms = list(dict.fromkeys(word.strip(".,!?;:").lower() for word in search_text.split()))
-    knowledge_rows = []
-    seen_docs = set()
-    for term in [word for word in search_terms if len(word) >= 4][:8]:
-        for document in retrieve_knowledge(session, principal.workspace_id, term, limit=2):
-            if document.id not in seen_docs:
-                seen_docs.add(document.id)
-                knowledge_rows.append(
-                    {"title": document.title, "content": document.content_text[:4000]}
-                )
-            if len(knowledge_rows) >= 5:
-                break
-        if len(knowledge_rows) >= 5:
-            break
+    search_text = "\n".join(turn["text"] for turn in turns if turn["role"] == "user")
+    try:
+        knowledge_hits = retrieve_knowledge(
+            session,
+            principal.workspace_id,
+            search_text,
+            limit=5,
+            embedder=request.app.state.knowledge_embedder,
+        )
+    except EmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+    knowledge_rows = [hit.as_context() for hit in knowledge_hits]
+    knowledge_sources = [knowledge_source_output(hit) for hit in knowledge_hits]
 
     generator = request.app.state.workflow_generator_factory(request.app.state.settings)
     try:
@@ -525,6 +828,7 @@ def generate_workflow_route(
             status="clarification_needed",
             analysis=analysis,
             clarification_question=question,
+            knowledge_sources=knowledge_sources,
         )
 
     candidate = result.workflow
@@ -550,6 +854,7 @@ def generate_workflow_route(
             analysis=analysis,
             clarification_question=question,
             validation=validation,
+            knowledge_sources=knowledge_sources,
         )
 
     if workflow_row is None:
@@ -567,6 +872,7 @@ def generate_workflow_route(
         analysis=analysis,
         validation=validation,
         workflow=workflow_output(saved),
+        knowledge_sources=knowledge_sources,
     )
 
 
@@ -918,7 +1224,9 @@ def tools(_: Principal = Depends(current_principal)):
     return [ToolOut(tool_key=key, **value) for key, value in TOOL_CATALOG.items()]
 
 
-def _integration_context(session: Session, principal: Principal, connection: ToolIntegration | None):
+def _integration_context(
+    session: Session, principal: Principal, connection: ToolIntegration | None
+):
     return ExecutionContext(
         session=session,
         principal=principal,
@@ -972,6 +1280,7 @@ def integration_catalog(_: Principal = Depends(current_principal)):
                 description=manifest.description,
                 connector_version=manifest.connector_version,
                 authentication_method=manifest.authentication_method,
+                configuration_variables=manifest.configuration_variables,
                 documentation_url=manifest.documentation_url,
                 connection_required=manifest.connection_required,
                 implemented=manifest.implemented,
@@ -1061,6 +1370,71 @@ def integration_activity(
     ]
 
 
+@app.get("/v1/integrations/{connection_id}/executions", tags=["integrations"])
+def integration_execution_history(
+    connection_id: str,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    row = session.scalar(
+        select(ToolIntegration).where(
+            ToolIntegration.id == connection_id,
+            ToolIntegration.workspace_id == principal.workspace_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Integration connection not found")
+    try:
+        manifest = DEFAULT_REGISTRY.connector_for(row.provider_key or "").manifest
+    except IntegrationFailure:
+        raise HTTPException(status_code=409, detail="Integration provider is not executable") from None
+    capability_keys = {capability.key for capability in manifest.capabilities}
+    history = []
+    recent = session.scalars(
+        select(Execution)
+        .where(Execution.workspace_id == principal.workspace_id)
+        .order_by(Execution.created_at.desc())
+        .limit(100)
+    )
+    for execution in recent:
+        version = session.get(WorkflowVersion, execution.workflow_version_id) if execution.workflow_version_id else None
+        if version is None:
+            continue
+        node_keys = {
+            node.get("key")
+            for node in version.definition_json.get("nodes", [])
+            if node.get("kind") in capability_keys
+        }
+        if not node_keys:
+            continue
+        steps = session.scalars(
+            select(ExecutionStep).where(
+                ExecutionStep.execution_id == execution.id,
+                ExecutionStep.workspace_id == principal.workspace_id,
+                ExecutionStep.node_key.in_(node_keys),
+            )
+        )
+        step_statuses = [step.status for step in steps]
+        uncertain = execution.status == "outcome_uncertain" or "outcome_uncertain" in step_statuses
+        running = execution.status == "running" or "running" in step_statuses
+        history.append({
+            "schema_version": "v1",
+            "execution_id": execution.id,
+            "status": execution.status,
+            "created_at": execution.created_at,
+            "finished_at": execution.finished_at,
+            "step_statuses": step_statuses,
+            "reconciliation_required": uncertain or running,
+            "recovery_note": (
+                "Check the provider and execution details before retrying; GEVAX does not replay external actions."
+                if uncertain or running else None
+            ),
+        })
+        if len(history) >= 20:
+            break
+    return history
+
+
 @app.get("/v1/integrations", response_model=list[IntegrationStatusOut], tags=["integrations"])
 def integration_status(
     principal: Principal = Depends(current_principal), session: Session = Depends(get_session)
@@ -1107,6 +1481,10 @@ def connect_slack(
         session.add(row)
     row.enabled = True
     row.credential_ref = "env:GEVAX_SLACK_WEBHOOK_URL"
+    row.provider_key = "slack"
+    row.connection_status = "configured"
+    row.last_health_at = None
+    row.revision = (row.revision or 0) + 1
     row.config_json = {
         "channel_label": data.channel_label,
         "credential_fingerprint": slack_fingerprint(webhook),
@@ -1128,6 +1506,70 @@ def connect_slack(
         display_name=row.display_name,
         status="configured",
         channel_label=data.channel_label,
+    )
+
+
+@app.post(
+    "/v1/integrations/{provider_key}/connect",
+    response_model=IntegrationStatusOut,
+    tags=["integrations"],
+)
+def connect_environment_provider(
+    provider_key: str,
+    request: Request,
+    data: IntegrationConnectRequest | None = None,
+    principal: Principal = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
+    try:
+        connector = DEFAULT_REGISTRY.connector_for(provider_key)
+    except IntegrationFailure:
+        raise HTTPException(status_code=404, detail="Integration provider is not executable") from None
+    if not isinstance(connector, EnvironmentConnector):
+        raise HTTPException(status_code=409, detail="Use the provider's documented connection flow")
+    try:
+        credential_ref, secret, public_config, label = connector.connection_configuration(
+            request.app.state.settings
+        )
+    except IntegrationFailure as exc:
+        raise HTTPException(status_code=503, detail=exc.message) from None
+    capability = connector.manifest.capabilities[0]
+    tool_key = DEFAULT_REGISTRY.capability(capability.key).integration_key
+    row = _connection_for_tool_key(session, principal.workspace_id, tool_key)
+    if row is None:
+        row = ToolIntegration(
+            workspace_id=principal.workspace_id,
+            tool_key=tool_key,
+            display_name=connector.manifest.display_name,
+        )
+        session.add(row)
+    row.enabled = True
+    row.credential_ref = credential_ref
+    row.provider_key = provider_key
+    row.connection_status = "configured"
+    row.last_health_at = None
+    row.revision = (row.revision or 0) + 1
+    row.config_json = {
+        **public_config,
+        "channel_label": label,
+        "credential_fingerprint": connector.connection_fingerprint(secret, public_config),
+    }
+    session.flush()
+    _invalidate_connection_approvals(session, principal, tool_key)
+    audit(
+        session,
+        principal,
+        "integration.connected",
+        "integration",
+        row.id,
+        {"provider": provider_key, "channel_label": label},
+    )
+    session.commit()
+    return IntegrationStatusOut(
+        tool_key=row.tool_key,
+        display_name=row.display_name,
+        status="configured",
+        channel_label=label,
     )
 
 
@@ -1154,6 +1596,9 @@ def test_slack_connection(
             _integration_context(session, principal, row)
         )
     except IntegrationFailure as exc:
+        row.connection_status = "error"
+        row.last_health_at = datetime.now(UTC)
+        row.revision += 1
         row.config_json = {
             **row.config_json,
             "last_test_error": exc.code,
@@ -1172,9 +1617,16 @@ def test_slack_connection(
         session.commit()
         raise HTTPException(status_code=502, detail=exc.message) from None
     row.config_json = {
-        **{key: value for key, value in row.config_json.items() if key not in {"last_test_error", "last_test_at"}},
+        **{
+            key: value
+            for key, value in row.config_json.items()
+            if key not in {"last_test_error", "last_test_at"}
+        },
         "last_tested_at": datetime.now(UTC).isoformat(),
     }
+    row.connection_status = "connected"
+    row.last_health_at = datetime.now(UTC)
+    row.revision += 1
     audit(
         session,
         principal,
@@ -1215,12 +1667,13 @@ def test_integration_connection(
     if provider is None:
         raise HTTPException(status_code=409, detail="Connection provider is not implemented")
     try:
-        result = provider.test_connection(
-            _integration_context(session, principal, row)
-        )
+        result = provider.test_connection(_integration_context(session, principal, row))
     except UnsupportedConnectorOperation:
         raise HTTPException(status_code=409, detail="Connection test is not supported") from None
     except IntegrationFailure as exc:
+        row.connection_status = "error"
+        row.last_health_at = datetime.now(UTC)
+        row.revision += 1
         row.config_json = {
             **row.config_json,
             "last_test_error": exc.code,
@@ -1228,21 +1681,49 @@ def test_integration_connection(
         }
         row.config_json.pop("last_tested_at", None)
         _invalidate_connection_approvals(session, principal, row.tool_key)
-        audit(session, principal, "integration.test_failed", "integration", row.id,
-              {"provider": provider.manifest.provider_key, "error_code": exc.code, "http_status": exc.status_code})
+        audit(
+            session,
+            principal,
+            "integration.test_failed",
+            "integration",
+            row.id,
+            {
+                "provider": provider.manifest.provider_key,
+                "error_code": exc.code,
+                "http_status": exc.status_code,
+            },
+        )
         session.commit()
         raise HTTPException(status_code=502, detail=exc.message) from None
     row.config_json = {
-        **{key: value for key, value in row.config_json.items() if key not in {"last_test_error", "last_test_at"}},
+        **{
+            key: value
+            for key, value in row.config_json.items()
+            if key not in {"last_test_error", "last_test_at"}
+        },
         "last_tested_at": datetime.now(UTC).isoformat(),
     }
-    audit(session, principal, "integration.test_succeeded", "integration", row.id,
-          {"provider": provider.manifest.provider_key, "http_status": result.status_code,
-           "duration_ms": result.duration_ms})
+    row.connection_status = "connected"
+    row.last_health_at = datetime.now(UTC)
+    row.revision += 1
+    audit(
+        session,
+        principal,
+        "integration.test_succeeded",
+        "integration",
+        row.id,
+        {
+            "provider": provider.manifest.provider_key,
+            "http_status": result.status_code,
+            "duration_ms": result.duration_ms,
+        },
+    )
     session.commit()
     return IntegrationTestOut(
-        status="ok", provider=provider.manifest.provider_key,
-        http_status=result.status_code, duration_ms=result.duration_ms
+        status="ok",
+        provider=provider.manifest.provider_key,
+        http_status=result.status_code,
+        duration_ms=result.duration_ms,
     )
 
 
@@ -1256,6 +1737,9 @@ def disconnect_slack(
         DEFAULT_REGISTRY.connector_for("slack").disconnect(
             _integration_context(session, principal, row)
         )
+        row.connection_status = "disconnected"
+        row.last_health_at = datetime.now(UTC)
+        row.revision += 1
         _invalidate_connection_approvals(session, principal, tool_key)
         audit(
             session,
@@ -1287,11 +1771,24 @@ def disconnect_integration_connection(
     if provider is None:
         raise HTTPException(status_code=409, detail="Connection provider is not implemented")
     provider.disconnect(_integration_context(session, principal, row))
+    row.connection_status = "disconnected"
+    row.last_health_at = datetime.now(UTC)
+    row.revision += 1
     _invalidate_connection_approvals(session, principal, row.tool_key)
-    audit(session, principal, "integration.disconnected", "integration", row.id,
-          {"provider": provider.manifest.provider_key})
+    audit(
+        session,
+        principal,
+        "integration.disconnected",
+        "integration",
+        row.id,
+        {"provider": provider.manifest.provider_key},
+    )
     session.commit()
-    return {"schema_version": "v1", "status": "disconnected", "provider": provider.manifest.provider_key}
+    return {
+        "schema_version": "v1",
+        "status": "disconnected",
+        "provider": provider.manifest.provider_key,
+    }
 
 
 @app.get("/v1/monitoring/summary", tags=["monitoring"])

@@ -1,0 +1,62 @@
+[
+  {
+    "id": "banking_hinglish_1",
+    "expected_document": "banking",
+    "query": "Bank account ki details change karne se pehle manager approval chahiye?"
+  },
+  {
+    "id": "banking_hindi",
+    "expected_document": "banking",
+    "query": "बैंक खाते का विवरण बदलने से पहले किसकी अनुमति लेनी है?"
+  },
+  {
+    "id": "banking_english",
+    "expected_document": "banking",
+    "query": "Who authorizes payroll banking changes?"
+  },
+  {
+    "id": "banking_code_switch",
+    "expected_document": "banking",
+    "query": "payroll bank details badalne ke liye kiska approval hai"
+  },
+  {
+    "id": "safety_hindi_code_switch",
+    "expected_document": "safety",
+    "query": "आग लगने पर कौन सा exit use karna chahiye aur kahan milna hai?"
+  },
+  {
+    "id": "safety_hinglish",
+    "expected_document": "safety",
+    "query": "Aag ki emergency mein employees kidhar se nikle aur kahaan milen?"
+  },
+  {
+    "id": "safety_english",
+    "expected_document": "safety",
+    "query": "Where do staff assemble after a fire alarm?"
+  },
+  {
+    "id": "safety_code_switch",
+    "expected_document": "safety",
+    "query": "fire lag jaye toh east exit leke kahaan gather karna hai"
+  },
+  {
+    "id": "leave_hinglish_form",
+    "expected_document": "leave",
+    "query": "Chhutti lene ke liye kaunsa form kisko dena hota hai?"
+  },
+  {
+    "id": "leave_hinglish_process",
+    "expected_document": "leave",
+    "query": "paid leave ke liye supervisor ko kaise bataye"
+  },
+  {
+    "id": "leave_english_timing",
+    "expected_document": "leave",
+    "query": "How many days before should staff submit the leave request?"
+  },
+  {
+    "id": "leave_hindi",
+    "expected_document": "leave",
+    "query": "अवकाश के लिए कौन सा फॉर्म किसे जमा करें?"
+  }
+]

@@ -64,3 +64,26 @@ def test_free_web_features_default_safely_and_validate_flags(monkeypatch):
     monkeypatch.setenv("GEVAX_WEATHER_ENABLED", "sometimes")
     with pytest.raises(ValueError, match="GEVAX_WEATHER_ENABLED"):
         Settings.from_env()
+
+
+def test_settings_repr_redacts_database_and_provider_secrets():
+    settings = Settings(
+        database_url="postgresql://user:db-secret@host/db",
+        auth_secret="auth-secret-example",
+        gemini_api_key="gemini-secret-example",
+        slack_webhook_url="slack-secret-example",
+        google_oauth_client_id="google-client-id-example",
+        google_oauth_client_secret="google-client-secret-example",
+        credential_encryption_keyring_json='{"key":"base64-secret-example"}',
+    )
+    rendered = repr(settings)
+    for secret in (
+        "db-secret",
+        "auth-secret-example",
+        "gemini-secret-example",
+        "slack-secret-example",
+        "google-client-id-example",
+        "google-client-secret-example",
+        "base64-secret-example",
+    ):
+        assert secret not in rendered

@@ -5,6 +5,10 @@
 **Review type:** Architecture assessment and implementation plan only  
 **Reviewed:** 2026-11-29
 
+> **Current-state addendum (2026-11-30):** The original review below is retained as a historical architecture proposal. Some status statements and its recommended first step are now superseded by the verified implementation audit in [Current integration status and Phase 7B recommendation](#current-integration-status-and-phase-7b-recommendation). The 2026-11-30 addendum is the source of truth for what is implemented today.
+
+The secure connection-manager foundation, local migration proposal, tests, setup guide and outstanding OAuth/API work are tracked in [GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md](GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md).
+
 ## Scope and status
 
 This report reviews the repository's integration boundary and proposes an extensible architecture. It does not implement connectors, create provider accounts, request credentials, query or change the configured Supabase database, or apply migrations. No provider credentials were used for this review. Migration `0007_approval_snapshot` exists in the local Alembic history, but whether it is applied to the configured database remains **unconfirmed**. Do not infer database state from the local migration file.
@@ -386,3 +390,88 @@ After that slice passes, choose exactly one first Google operation and create it
 - [x] No external accounts or credentials requested/created.
 - [x] No connector implementation or Phase 8 work started.
 
+## Current integration status and Phase 7B recommendation
+
+**Audit date:** 2026-11-30. This addendum checks the current local source and focused integration tests. It does not connect to provider accounts or the database, call external provider APIs, change schema, create credentials, or enable billing.
+
+> **Status update:** This section records the pre-Phase-7B audit. For the current credential vault, OAuth state/PKCE services, Google token lifecycle code, local migration proposal and latest test results, see [GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md](GEVAX_PHASE_07B_SECURE_CONNECTION_MANAGER.md). That report supersedes the missing-vault/OAuth-core statements below. The HTTP callback/API and executable Google capabilities are still missing.
+
+### Implemented capabilities
+
+The shared provider registry, capability manifests, connector protocol, dispatcher, and credential resolver are now implemented in `src/gevax/integration_framework.py`. The registry refuses planned providers that claim executable capabilities, so catalog entries do not imply that an integration works. The executable capabilities currently registered are:
+
+| Provider | Capability | What it actually does | Current credential/connection model |
+|---|---|---|---|
+| `gevax.workspace` | `workspace.task.create` | Creates a GEVAX workspace task using the application database. | Workspace-scoped first-party action; no provider credential. |
+| `slack` | `slack.message.send` | Sends one text message to the destination selected for a Slack Incoming Webhook. | One backend environment secret, `GEVAX_SLACK_WEBHOOK_URL`; the database keeps an `env:` reference and non-secret display/configuration metadata. |
+
+The provider catalog also lists Google Calendar, Gmail, Drive, Microsoft Graph, GitHub, Jira, and Notion as **planned** entries without executable capabilities. Google Docs is a roadmap candidate, not a current catalog connector. None of those entries can currently be dispatched as a real integration action.
+
+The Slack webhook is a development connector, not a connected Slack account or general Slack API. It cannot read/search messages, inspect users/channels, subscribe to events, edit or delete messages, or serve multiple independently authorized Slack accounts. Slack documents that webhook URLs are secrets, are tied to a chosen destination, and do not provide general message management ([Incoming Webhooks](https://api.slack.com/messaging/webhooks)). A failed webhook operation is recorded as a failure; it is not converted to success or retried as if safe.
+
+The registry and execution path reuse workspace ownership, strict request/response schemas, approval-bound workflow/integration snapshots, execution step history, and audit records. Existing `ToolIntegration` rows now hold connection metadata, and the separate Phase 7B vault stores encrypted credentials with a workspace-bound foreign key. OAuth state/PKCE and Google token exchange/refresh/revoke services are implemented but not exposed through HTTP routes. There is still no connection UI, live Google API connector, or multi-account-per-provider model. The backend environment variable remains only the legacy Slack webhook credential.
+
+The frontend remains static HTML/JavaScript. The final premium redesign and React/node-editor direction remain deferred; this roadmap does not authorize a framework migration. Authentication is also still deferred to Phase 9. Keep the application on local development access and do not expose it publicly.
+
+### Verification evidence and boundaries
+
+Focused automated tests were run on 2026-11-30:
+
+```text
+.\.venv\Scripts\python.exe -m pytest tests/test_integration_framework.py tests/test_integrations.py -q
+25 passed in 2.69s
+```
+
+These are local automated tests, including mocked adapter behavior. They establish contracts and local behavior; they are not a live Slack delivery test. No Slack webhook was configured or invoked during this audit. No Google/Microsoft/other provider test was performed. No database revision/schema inspection was performed for this addendum. The repository has unrelated pre-existing uncommitted source, migration, and documentation changes; this task adds documentation only and preserves them.
+
+### Required connection architecture before provider expansion
+
+Implement and separately review a connection foundation before adding OAuth-backed providers:
+
+1. **Connection identity:** workspace, provider, external account identity/label, lifecycle status, connection owner/context, granted scopes, health timestamps, and a monotonically changing configuration/permission revision. Keep provider account connections distinct from GEVAX user authentication; before Phase 9, allow initiation only in the local single-user development context.
+2. **Secret storage:** persist only ciphertext or a secret-manager reference. Use authenticated encryption with a versioned key identifier and nonce, and keep encryption keys outside PostgreSQL, source control, workflow JSON, browser storage, and logs. Define key rotation and credential revocation. For local development, use an ignored environment file for the master-key input; a future hosted deployment requires a managed key/secret service and Phase 9 access controls. Do not treat a plain environment variable as permanent multi-account credential storage.
+3. **OAuth lifecycle:** use a backend authorization-code flow, exact registered redirect URI, high-entropy one-time state bound to the initiating workspace/context, short expiry and replay rejection, PKCE where provider-supported, minimum scopes, server-side code exchange, secure offline-token handling, expiry tracking, refresh, revocation, disconnect, and re-consent when scopes change. Never put access/refresh tokens in `localStorage` or return them in API responses.
+4. **Safe dispatch:** a capability is discoverable only when it is implemented, enabled for that workspace, backed by a healthy connection whose granted scopes satisfy the manifest, and validated by the server. Bind approval to the capability version, connection/configuration revision, exact input/target, and workflow version; material changes invalidate approval.
+5. **Observability:** record provider/capability, connection/workspace/execution identifiers, latency, status class, sanitized provider request ID, retries, and health transitions. Redact OAuth codes, tokens, webhook URLs, authorization headers, and sensitive payloads.
+
+Migration 0009 now contains the additive schema proposal for these tables and metadata. Do not apply it as part of this roadmap update. Local migration head and remote Supabase revision must be checked independently before any apply; local uncommitted migrations do not establish remote schema state.
+
+### Provider sequence
+
+| Order | Provider/slice | Scope | Why / gate |
+|---|---|---|---|
+| 0 | Secure workspace connection foundation | Connection lifecycle, encrypted secret boundary, OAuth state/PKCE, scope/health/revoke, redaction, audits, approval revision binding. | Must precede OAuth providers; schema/migration design requires separate review. No public deployment while auth is deferred. |
+| 1 | Google Calendar read-only pilot | List/search events from a dedicated test calendar; no create/update/delete initially. | Demonstrates OAuth and useful workflow context with lower consequence than writing or sending. Recheck Google policy, quota, and account setup immediately before implementation. |
+| 2 | Google Calendar approved writes | Create/update an event in a test calendar; postpone delete. | Only after read-only connection, scope checks, workflow approval binding, and external-result verification work. |
+| 3 | Slack OAuth send | Initially `chat:write` and an explicitly selected test channel; keep webhook as a labeled legacy local option. | Adds per-workspace authorization. Request read/history/search permissions only for a specific demonstrated workflow. Slack `search:read` is user-token-only and documented as legacy; do not request it as a default scope. |
+| 4 | Gmail | Start with narrow metadata/search or draft operations; sending requires explicit approval. | Email contents and send actions have higher privacy and consequence, and may require sensitive/restricted scope review. |
+| 5 | Drive/Docs, then one selected project tool | Read/search metadata before writes; select GitHub, Microsoft Graph, Notion, or Jira based on an actual demo workflow. | Avoid implementing a broad provider suite at once. Confirm account/tenant consent, API availability, and free-tier limits for the exact action. |
+
+This sequence is a recommendation, not permission to connect an account. The secure credential and OAuth service foundation is now implemented; the next code slice should define local-only OAuth start/callback routes and connection UI after reviewing callback behavior, PKCE client-type compatibility, audit actor propagation, and the migration/schema proposal. Only then should a read-only Calendar connector be added and tested against a dedicated account. No remote migration or external OAuth was performed.
+
+### Google OAuth and Calendar setup requirements (for a later approved pilot)
+
+No account or credential setup is needed now. When the Calendar pilot is approved, the user will create/select a Google Cloud project, enable only the Calendar API, configure the OAuth consent screen as External and add the test Google account as a test user while in Testing mode, create an OAuth client of type Web application, and register the exact local callback URL supplied by the implementation. Never ask for the client secret in chat; configure it locally in the ignored environment file or approved secret store and verify only that it is loaded.
+
+Start with the narrow event-read scope `https://www.googleapis.com/auth/calendar.events.readonly`; request `calendar.calendarlist.readonly` only if the implementation genuinely needs to enumerate calendars. Do not request the broader `calendar` scope for read-only work. A later write pilot needs a new explicit scope and user consent. Google's OAuth documentation describes server-side authorization-code flow, offline access for refresh tokens, state validation, and secure refresh-token handling ([OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server); [Calendar scopes](https://developers.google.com/workspace/calendar/api/auth)). Current Google OAuth guidance states that refresh tokens issued to external apps in Testing mode for scopes beyond basic profile/email can expire after seven days; plan for reauthorization during testing ([OAuth 2.0 overview](https://developers.google.com/identity/protocols/oauth2)).
+
+Google currently documents a no-cost Standard API tier with default quotas and no billing account/card requirement for that tier. Do not enable a paid/scaled tier; verify the exact project's quota page before testing and stop if an operation requires billing. Quotas differ by API and can change ([Workspace quota and pricing](https://developers.google.com/workspace/guides/quota-pricing); [Calendar API quotas](https://developers.google.com/workspace/calendar/api/guides/quotas)). The Calendar quota guide also announces that, beginning **2027-02-01**, AI agents or similar tools accessing Workspace data must use Google Workspace MCP servers or Google Workspace CLI. Since that date is in the near future, the architecture choice for a Calendar REST connector must be rechecked before implementation; do not assume the REST route remains suitable indefinitely.
+
+Google Workspace does not require introducing a separate weather/news API merely for the voice agent to answer current-information questions; search grounding is a separate Gemini feature and must be audited/configured independently from workflow-provider connections. Search grounding does not grant GEVAX arbitrary internet access or permission to call arbitrary external APIs.
+
+### Capability contract and test gate
+
+Each executable action must be code-registered and versioned with provider key, capability key/version, strict input and output schema, required scopes/permissions, connection requirements, result/error normalization, timeout/retry/idempotency policy, approval requirement, and audit fields. The model may select only from this server-provided set; it cannot invent tools or bypass the dispatcher. Never expose a planned capability as executable.
+
+Before enabling any provider capability, add automated local/mocked tests for manifest/schema validation; missing/extra/invalid inputs; missing, expired, insufficient-scope, and wrong-workspace credentials; OAuth state mismatch/replay and PKCE; token encryption/redaction; refresh and revocation; connection health; timeout/429/5xx/malformed responses; safe retry and idempotency; approval invalidation after connection/permission changes; audit events; and disconnect. Label these tests as mocked. Then, after manual setup and explicit confirmation, perform a small live test against a dedicated test account and report exact read/write operations separately from automated results.
+
+### Official documentation checked
+
+Official pages were retrieved on **2026-11-30**. Requirements and quotas should be rechecked when setup begins because provider policies can change.
+
+- [Google OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server) — authorization-code flow, redirect URI, offline access and refresh-token handling.
+- [Google OAuth 2.0 overview](https://developers.google.com/identity/protocols/oauth2) — consent/testing mode and refresh-token test limitation.
+- [Google Calendar API authorization scopes](https://developers.google.com/workspace/calendar/api/auth) — Calendar scope choices.
+- [Google Workspace quota and pricing](https://developers.google.com/workspace/guides/quota-pricing) and [Calendar API quotas](https://developers.google.com/workspace/calendar/api/guides/quotas) — default quota/billing and the announced 2027 agent access policy.
+- [Slack OAuth installation](https://docs.slack.dev/authentication/installing-with-oauth/) and [Slack scope reference](https://api.slack.com/scopes/chat:write) — OAuth installation and send permission.
+- [Slack Incoming Webhooks](https://api.slack.com/messaging/webhooks) — limits and webhook secret handling.

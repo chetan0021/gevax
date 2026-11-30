@@ -167,3 +167,12 @@ This audit was originally a read-only snapshot. Subsequent work changed both the
 - A single live Open-Meteo request was attempted from this terminal. It failed before reaching the provider with an `httpx.ConnectError` through the configured proxy, so current weather retrieval from this execution environment is **BLOCKED**. No repeated request was made.
 
 See [GEVAX free-resource search and weather documentation](GEVAX_FREE_RESOURCES_AND_SEARCH.md) for current setup, limits and tests.
+
+## Authorized implementation update — 2026-11-30
+
+- Google Search grounding is now implemented as an optional fallback in the Gemini Live gateway. With `GEVAX_SEARCH_ENABLED=true`, a configured Tavily key selects the existing Tavily function; with no Tavily key, GEVAX declares Google's built-in `google_search` tool. The setting remains false in the current local configuration.
+- The Live adapter now extracts supported `grounding_metadata` fields (search queries and safe HTTP(S) source titles/URLs) and emits them through the same WebSocket event path while leaving streamed audio intact. The frontend labels the source provider and renders returned links. No source is invented when metadata is missing.
+- Current official Google Live tool documentation confirms the configured `gemini-3.8-live` model supports Search and shows the `{"google_search": {}}` session configuration. Google pricing says actual grounding may execute one or more queries and charges may apply depending on the account's tier/allowance. The local flag was not enabled and no Google Search request was made.
+- Unit tests now cover native tool configuration, grounding metadata extraction, and rejection of non-HTTP(S) sources. Focused tests passed; the full suite subsequently completed with **134 passed, 3 skipped**.
+- A separate one-request real Gemini Live audio smoke test was authorized and attempted. The local WebSocket proxy returned `Connection refused` before the connection reached Google; this is a network blocker, not a model/API response, and no provider usage occurred. No repeated attempt was made.
+- Actual local PS1 validation now includes real FastEmbed inference, all four document formats, and a 12-query synthetic multilingual ranking set; results are recorded in [the PS1 implementation report](GEVAX_PS1_KNOWLEDGE_INTELLIGENCE.md). Browser audio/acoustic behavior remains unverified because the local browser bridge was unavailable.

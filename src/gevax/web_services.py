@@ -118,6 +118,9 @@ async def get_weather(location: str, forecast: bool = False) -> dict:
                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
                 "forecast_days": 2 if forecast else 1,
                 "timezone": "auto",
+                "temperature_unit": "celsius",
+                "wind_speed_unit": "kmh",
+                "precipitation_unit": "mm",
             }
             forecast_response = await client.get("https://api.open-meteo.com/v1/forecast", params=params)
             forecast_response.raise_for_status()

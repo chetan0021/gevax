@@ -296,6 +296,7 @@ def test_generation_passes_workspace_knowledge_as_reference_context(client):
     knowledge = fake.calls[0][1]["knowledge"]
     assert any(row["title"] == "Refund policy" for row in knowledge)
     assert any("manager review" in row["content"] for row in knowledge)
+    assert response.json()["knowledge_sources"][0]["title"] == "Refund policy"
 
 
 def test_generation_without_gemini_configuration_returns_clear_service_error(client):

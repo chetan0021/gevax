@@ -46,6 +46,8 @@ def test_voice_demo_page_is_served_without_login(client):
     assert "Workspace tasks" in response.text
     assert 'id="tasks-list"' in response.text
     assert 'aria-label="Visual workflow editor"' in response.text
+    assert 'id="integration-search"' in response.text
+    assert 'id="integration-category"' in response.text
     assert "Save new version" in response.text
     assert "Approve selected version" in response.text
 
@@ -411,6 +413,47 @@ def test_create_validate_approve_execute_and_record_task(client):
         headers=client.member_headers,
     )
     assert duplicate.status_code == 409
+
+
+def test_execution_claim_and_step_are_committed_before_capability_dispatch(client, monkeypatch):
+    from sqlalchemy import select
+
+    from gevax.models import Execution, ExecutionStep
+    from gevax.services import dispatch_capability as real_dispatch
+
+    created = client.post("/v1/workflows", headers=client.member_headers, json=workflow_payload())
+    workflow_id = created.json()["id"]
+    approval = client.post(
+        f"/v1/workflows/{workflow_id}/approvals",
+        headers=client.member_headers,
+        json={"schema_version": "v1"},
+    )
+    approval_id = approval.json()["id"]
+    decided = client.post(
+        f"/v1/approvals/{approval_id}/decision",
+        headers=client.owner_headers,
+        json={"schema_version": "v1", "decision": "approve"},
+    )
+    assert decided.status_code == 200
+    seen = []
+
+    def observe_before_dispatch(key, payload, context, version=None):
+        with client.app.state.SessionLocal() as observer:
+            execution = observer.get(Execution, context.execution_id)
+            step = observer.scalar(
+                select(ExecutionStep).where(ExecutionStep.execution_id == context.execution_id)
+            )
+            seen.append((execution.status, step.status, step.node_key))
+        return real_dispatch(key, payload, context, version)
+
+    monkeypatch.setattr("gevax.services.dispatch_capability", observe_before_dispatch)
+    result = client.post(
+        f"/v1/workflows/{workflow_id}/executions?approval_id={approval_id}",
+        headers=client.member_headers,
+    )
+    assert result.status_code == 201, result.text
+    assert result.json()["status"] == "succeeded"
+    assert seen == [("running", "running", "create_task")]
 
 
 def test_tenant_isolation_and_bad_graph(client):

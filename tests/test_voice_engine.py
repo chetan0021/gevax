@@ -28,6 +28,21 @@ def test_live_connection_sends_pcm_blob_and_normalizes_provider_events():
                     model_turn=SimpleNamespace(
                         parts=[SimpleNamespace(inline_data=SimpleNamespace(data=b"\x00\x00"))]
                     ),
+                    grounding_metadata=SimpleNamespace(
+                        web_search_queries=["current policy update"],
+                        grounding_chunks=[
+                            SimpleNamespace(
+                                web=SimpleNamespace(
+                                    uri="https://example.org/policy", title="Policy source"
+                                )
+                            ),
+                            SimpleNamespace(
+                                web=SimpleNamespace(
+                                    uri="javascript:alert(1)", title="Unsafe source"
+                                )
+                            ),
+                        ],
+                    ),
                     interrupted=True,
                     turn_complete=True,
                 ),
@@ -52,6 +67,8 @@ def test_live_connection_sends_pcm_blob_and_normalizes_provider_events():
         assert event.audio_chunks == (b"\x00\x00",)
         assert event.interrupted and event.turn_complete
         assert event.resumption_handle == "resume-handle"
+        assert event.web_search_queries == ("current policy update",)
+        assert event.web_sources == ({"title": "Policy source", "url": "https://example.org/policy"},)
 
     asyncio.run(verify())
 
@@ -127,7 +144,7 @@ def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
             pass
         assert seen["model"] == "gemini-3.8-live"
         names = [item["name"] for item in seen["config"]["tools"][0]["function_declarations"]]
-        assert names == ["web_search", "get_weather"]
+        assert names == ["web_search", "get_weather", "search_knowledge"]
         assert all(item["behavior"] == "NON_BLOCKING"
                    for item in seen["config"]["tools"][0]["function_declarations"])
 
@@ -135,6 +152,16 @@ def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
                                      tavily_api_key="", weather_enabled=False)
         async with disabled.connect():
             pass
-        assert "tools" not in seen["config"]
+        assert seen["config"]["tools"][0] == {"google_search": {}}
+        grounded_declarations = seen["config"]["tools"][1]["function_declarations"]
+        assert [item["name"] for item in grounded_declarations] == ["search_knowledge"]
+
+        disabled_search = GeminiLiveGateway("test-key", "gemini-3.8-live", search_enabled=False,
+                                            tavily_api_key="", weather_enabled=False)
+        async with disabled_search.connect():
+            pass
+        disabled_tools = seen["config"]["tools"]
+        assert len(disabled_tools) == 1
+        assert [item["name"] for item in disabled_tools[0]["function_declarations"]] == ["search_knowledge"]
 
     asyncio.run(verify())

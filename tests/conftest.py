@@ -1,3 +1,5 @@
+import hashlib
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -9,6 +11,25 @@ from gevax.db import Base
 from gevax.main import app
 from gevax.models import User, Workspace
 from gevax.security import hash_password, issue_token
+
+
+class TestEmbedder:
+    model_name = "test-hash-384"
+    dimensions = 384
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = []
+        for text in texts:
+            vector = [0.0] * self.dimensions
+            tokens = (
+                word.lower().strip(".,!?;:").rstrip("s")
+                for word in text.split()
+            )
+            for token in tokens:
+                index = int.from_bytes(hashlib.sha256(token.encode()).digest()[:4], "big") % self.dimensions
+                vector[index] += 1.0
+            vectors.append(vector)
+        return vectors
 
 
 @pytest.fixture()
@@ -30,6 +51,8 @@ def client():
     )
     app.state.engine = engine
     app.state.SessionLocal = factory
+    previous_embedder = app.state.knowledge_embedder
+    app.state.knowledge_embedder = TestEmbedder()
     app.state.settings = settings
     with factory() as session:
         workspace = Workspace(name="Test workspace")
@@ -67,5 +90,6 @@ def client():
     client.other_headers = {"Authorization": f"Bearer {other_token}"}
     yield client
     client.close()
+    app.state.knowledge_embedder = previous_embedder
     Base.metadata.drop_all(engine)
     engine.dispose()

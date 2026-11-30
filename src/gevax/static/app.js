@@ -1,5 +1,10 @@
+import { VoiceBlob } from "./voice-blob.js";
+import { WorkspacePlanner } from "./workspace-planner.js";
+import { WorkflowCanvas } from "./workflow-canvas.js";
+import { getLogo } from "./logos.js";
 import { initWorkflowEditor } from "./workflow-editor.js";
 
+// DOM References
 const startButton = document.querySelector("#start");
 const stopButton = document.querySelector("#stop");
 const statusLabel = document.querySelector("#status");
@@ -18,9 +23,72 @@ const errorLabel = document.querySelector("#error");
 const taskList = document.querySelector("#tasks-list");
 const taskStatus = document.querySelector("#tasks-status");
 const integrationStatus = document.querySelector("#integration-status");
+const integrationSearch = document.querySelector("#integration-search");
+const integrationCategory = document.querySelector("#integration-category");
 const webInfoStatus = document.querySelector("#web-info-status");
 const webInfoSources = document.querySelector("#web-info-sources");
+const voiceKnowledgeStatus = document.querySelector("#voice-knowledge-status");
+const voiceKnowledgeSources = document.querySelector("#voice-knowledge-sources");
+const knowledgeStatus = document.querySelector("#knowledge-status");
+const knowledgeDocuments = document.querySelector("#knowledge-documents");
+const knowledgeSearchStatus = document.querySelector("#knowledge-search-status");
+const knowledgeSearchResults = document.querySelector("#knowledge-search-results");
+const workflowKnowledgeStatus = document.querySelector("#workflow-knowledge-status");
+const workflowKnowledgeSources = document.querySelector("#workflow-knowledge-sources");
+const brandLogoContainer = document.querySelector("#brand-logo-container");
+const voiceBlobMount = document.querySelector("#voice-blob-container");
+const dagCanvasMount = document.querySelector("#dag-canvas-mount");
+const wsPlannerMount = document.querySelector("#ws-planner-mount");
+
 let lookupEpoch = 0;
+let sessionId = null;
+let socket = null;
+let recorder = null;
+let playbackContext = null;
+let analyserNode = null;
+const playbackSources = new Set();
+let nextPlaybackTime = 0;
+let shouldReconnect = false;
+let reconnectCount = 0;
+let reconnectTimer = null;
+let firstAudioAt = 0;
+let partialMessage = null;
+let workflowVoiceTranscriptAvailable = false;
+let voiceBlob = null;
+let workflowCanvas = null;
+
+// Initialize Brand Logo
+if (brandLogoContainer) {
+  brandLogoContainer.innerHTML = getLogo("gevax", 28);
+}
+
+// Initialize 3D Fluid Voice Blob
+if (voiceBlobMount) {
+  voiceBlob = new VoiceBlob(voiceBlobMount);
+}
+
+// Initialize Visual Workflow DAG Canvas
+if (dagCanvasMount) {
+  workflowCanvas = new WorkflowCanvas(dagCanvasMount, {
+    onNodeClick: (node, result) => {
+      console.log("Clicked node:", node, result);
+    },
+  });
+}
+
+// Initialize Workspace Planner
+if (wsPlannerMount) {
+  new WorkspacePlanner({
+    container: wsPlannerMount,
+    onWorkspaceCreated: async (ws) => {
+      await loadWorkspaces();
+      await refreshWorkspaceTasks();
+      await loadKnowledgeDocuments();
+      await loadIntegrationStatus();
+      document.querySelector('.nav-link[data-view="dashboard"]')?.click();
+    },
+  });
+}
 
 function safeHttpUrl(value) {
   try {
@@ -29,12 +97,22 @@ function safeHttpUrl(value) {
   } catch { return null; }
 }
 
+function element(tagName, className, textContent) {
+  const el = document.createElement(tagName);
+  if (className) el.className = className;
+  if (textContent !== undefined) el.textContent = textContent;
+  return el;
+}
+
 function showWebSources(message) {
   webInfoSources.replaceChildren();
   const sources = Array.isArray(message.sources) ? message.sources : [];
+  const provider = message.provider === "google_search_grounding"
+    ? "Google Search grounding"
+    : "Live web search";
   webInfoStatus.textContent = sources.length
-    ? `Current web information · Search: “${String(message.query || "").slice(0, 180)}”. Verify details at the sources below.`
-    : "The live search returned no linkable sources for this question.";
+    ? `${provider} · Search: “${String(message.query || "").slice(0, 180)}”. Verify details below.`
+    : `${provider} returned no linkable sources for this question.`;
   for (const source of sources) {
     const href = safeHttpUrl(source.url);
     if (!href) continue;
@@ -50,88 +128,135 @@ function showWebSources(message) {
   }
 }
 
-async function requestIntegration(path, options = {}) {
-  const response = await fetch(path, options);
-  const data = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error(data?.detail || data?.error?.message || `Request failed (HTTP ${response.status}).`);
-  return data;
+function renderKnowledgeSources(container, sources) {
+  container.replaceChildren();
+  for (const source of (Array.isArray(sources) ? sources : []).slice(0, 10)) {
+    const item = element("li", "knowledge-source");
+    const heading = element("strong", "", String(source.reference || source.title || "Document source").slice(0, 300));
+    item.append(heading);
+    if (source.title && source.reference !== source.title) {
+      item.append(document.createTextNode(` · ${String(source.title).slice(0, 240)}`));
+    }
+    const href = safeHttpUrl(source.source_uri);
+    if (href) {
+      const link = element("a", "", " Open source");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      item.append(link);
+    }
+    if (source.excerpt || source.content) {
+      item.append(element("p", "", String(source.excerpt || source.content).slice(0, 1800)));
+    }
+    container.append(item);
+  }
 }
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text) node.textContent = text;
-  return node;
+async function requestIntegration(url, options = {}) {
+  const response = await fetch(url, options);
+  let payload = {};
+  try { payload = await response.json(); } catch { /* Ignore non-JSON bodies */ }
+  if (!response.ok) {
+    const message = payload.detail || payload.message || `Request failed with status ${response.status}`;
+    throw new Error(message);
+  }
+  return payload;
 }
 
-async function renderIntegration(provider, connection) {
-  const card = element("article", "integration-card");
-  const heading = element("div", "integration-card-heading");
-  heading.append(element("h3", "", provider.display_name));
-  const status = connection?.status || (provider.implemented ? (provider.connection_required ? "not_configured" : "available") : "planned");
-  heading.append(element("span", `integration-state state-${status}`, status.replaceAll("_", " ")));
+function providerEndpoint(template, provider, connection) {
+  if (!template) return null;
+  return template
+    .replaceAll("{provider_key}", encodeURIComponent(provider.provider_key))
+    .replaceAll("{connection_id}", encodeURIComponent(connection?.integration_id || ""));
+}
+
+async function renderMarketplaceCard(provider, connection) {
+  const card = element("div", "integration-card");
+  card.dataset.providerKey = provider.provider_key;
+  card.dataset.category = provider.category;
+
+  const status = connection?.status || (provider.implemented ? "not_configured" : "planned");
+
+  const heading = element("div", "card-top");
+  const identity = element("div", "card-identity");
+  
+  const logoWrapper = element("div", "card-logo-wrap");
+  logoWrapper.innerHTML = getLogo(provider.provider_key, 28);
+  identity.append(logoWrapper);
+
+  const titleMeta = element("div");
+  titleMeta.append(element("h4", "", provider.display_name));
+  titleMeta.append(element("p", "", provider.category));
+  identity.append(titleMeta);
+
+  heading.append(identity);
+  heading.append(element("span", `badge ${status}`, status.replaceAll("_", " ")));
   card.append(heading);
-  card.append(element("p", "hint", provider.description));
-  card.append(element("p", "hint", `Category: ${provider.category} · Authentication: ${provider.authentication_method}`));
+
+  card.append(element("p", "card-desc", provider.description));
 
   if (provider.capabilities.length) {
-    const capabilityList = element("ul", "integration-capabilities");
+    const capabilityList = element("div", "capabilities-list");
     for (const capability of provider.capabilities) {
-      capabilityList.append(element("li", "", `${capability.key} · ${capability.risk.replaceAll("_", " ")}`));
+      const chip = element("span", "capability-chip", capability.display_name);
+      chip.title = `${capability.key} (${capability.risk})`;
+      capabilityList.append(chip);
     }
     card.append(capabilityList);
-  } else {
-    card.append(element("p", "hint", provider.implemented ? "No executable capabilities are registered." : "Planned · not implemented; no account connection is available yet."));
   }
 
-  if (provider.configure_endpoint) {
-    const label = element("label", "", "Slack destination label");
-    const input = element("input");
-    input.maxLength = 100;
-    input.placeholder = "For example, #gevax-demo";
-    input.value = connection?.channel_label || "";
-    label.append(input);
-    card.append(label);
-    card.append(element("p", "hint", "The webhook URL stays in your local backend environment. Configure saves only the label and a one-way credential fingerprint; Slack chooses the real destination."));
-
-    const controls = element("div", "controls");
-    const configure = element("button", "secondary", connection?.integration_id ? "Save configuration" : "Configure local Slack");
-    configure.type = "button";
-    configure.addEventListener("click", async () => {
-      if (!input.value.trim()) { integrationStatus.textContent = "Enter the Slack destination label first."; return; }
+  if (provider.configure_endpoint && provider.implemented) {
+    const controls = element("div", "card-actions");
+    const connect = element(
+      "button", 
+      "btn secondary", 
+      provider.provider_key === "slack" 
+        ? "Save Slack configuration" 
+        : (connection?.integration_id ? "Reconnect from .env" : "Connect from local .env")
+    );
+    connect.type = "button";
+    connect.addEventListener("click", async () => {
       try {
-        await requestIntegration(provider.configure_endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ schema_version: "v1", channel_label: input.value.trim() }),
-        });
-        integrationStatus.textContent = "Slack is configured. Send a test message; it will be marked connected only after successful delivery.";
+        const endpoint = provider.provider_key === "slack"
+          ? provider.configure_endpoint
+          : providerEndpoint(provider.configure_endpoint, provider, connection);
+        const request = provider.provider_key === "slack"
+          ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ schema_version: "v1", channel_label: "Slack configured in local environment" }) }
+          : { method: "POST" };
+        await requestIntegration(endpoint, request);
+        integrationStatus.textContent = `${provider.display_name} configuration saved.`;
         await loadIntegrationStatus();
       } catch (error) { integrationStatus.textContent = error.message; }
     });
-    controls.append(configure);
+    controls.append(connect);
 
-    const test = element("button", "secondary", "Send test message");
+    const test = element("button", "btn secondary", provider.provider_key === "slack" ? "Send test message" : "Test connection");
     test.type = "button";
     test.disabled = !connection?.integration_id || status === "disconnected";
     test.addEventListener("click", async () => {
-      if (!window.confirm("This sends a real test message to the configured Slack channel. Continue?")) return;
+      if (provider.provider_key === "slack" && !window.confirm("This sends a real test message to the configured Slack channel. Continue?")) return;
       try {
-        const result = await requestIntegration(provider.test_endpoint, { method: "POST" });
-        integrationStatus.textContent = `Slack test message sent (HTTP ${result.http_status}, ${result.duration_ms} ms).`;
+        const endpoint = provider.provider_key === "slack"
+          ? provider.test_endpoint
+          : providerEndpoint(provider.test_endpoint, provider, connection);
+        const result = await requestIntegration(endpoint, { method: "POST" });
+        integrationStatus.textContent = `${provider.display_name} test passed (HTTP ${result.http_status}, ${result.duration_ms} ms).`;
         await loadIntegrationStatus();
       } catch (error) { integrationStatus.textContent = error.message; await loadIntegrationStatus(); }
     });
     controls.append(test);
 
-    const disconnect = element("button", "secondary", "Disconnect");
+    const disconnect = element("button", "btn secondary", "Disconnect");
     disconnect.type = "button";
     disconnect.disabled = !connection?.integration_id || status === "disconnected";
     disconnect.addEventListener("click", async () => {
-      if (!window.confirm("Disconnect Slack in GEVAX? This does not revoke the webhook in Slack.")) return;
+      if (!window.confirm(`Disconnect ${provider.display_name} in GEVAX?`)) return;
       try {
-        await requestIntegration(provider.disconnect_endpoint, { method: "DELETE" });
-        integrationStatus.textContent = "Slack disconnected in GEVAX. Revoke the webhook separately in Slack if you no longer need it.";
+        const endpoint = provider.provider_key === "slack"
+          ? provider.disconnect_endpoint
+          : providerEndpoint(provider.disconnect_endpoint, provider, connection);
+        await requestIntegration(endpoint, { method: "DELETE" });
+        integrationStatus.textContent = `${provider.display_name} disconnected.`;
         await loadIntegrationStatus();
       } catch (error) { integrationStatus.textContent = error.message; }
     });
@@ -139,98 +264,111 @@ async function renderIntegration(provider, connection) {
     card.append(controls);
   }
 
-  if (connection?.integration_id) {
-    try {
-      const activity = await requestIntegration(`/v1/integrations/${encodeURIComponent(connection.integration_id)}/activity`);
-      const section = element("div", "integration-activity");
-      section.append(element("strong", "", "Recent activity"));
-      if (!activity.length) section.append(element("p", "hint", "No integration activity recorded yet."));
-      for (const item of activity.slice(0, 4)) {
-        section.append(element("p", "hint", `${item.action} · ${new Date(item.created_at).toLocaleString()}`));
-      }
-      card.append(section);
-    } catch { /* Activity is supplemental; status and actions remain usable. */ }
-  }
   return card;
 }
 
 async function loadIntegrationStatus() {
+  if (!integrationStatus) return;
+  integrationStatus.textContent = "Loading integration catalog…";
   try {
-    const [catalog, connections, metricsResponse] = await Promise.all([
+    const [catalog, connections] = await Promise.all([
       requestIntegration("/v1/integrations/catalog"),
       requestIntegration("/v1/integrations/connections"),
-      fetch("/v1/monitoring/summary"),
     ]);
-    const cards = await Promise.all(catalog.map((provider) => renderIntegration(
-      provider,
-      connections.find((item) => item.provider_key === provider.provider_key),
-    )));
-    document.querySelector("#integrations-list").replaceChildren(...cards);
-    integrationStatus.textContent = "Implemented capabilities are listed from the backend registry. Planned providers are not connectable.";
-    if (metricsResponse.ok) {
-      const summary = await metricsResponse.json();
-      document.querySelector("#monitoring-summary").textContent = `Today's executions: ${summary.executions.total} total, ${summary.executions.succeeded} succeeded, ${summary.executions.failed} failed.`;
+    const connectionMap = new Map(connections.map((c) => [c.provider_key, c]));
+    const list = document.querySelector("#integrations-list");
+    list.replaceChildren();
+
+    const categories = new Set(["all"]);
+    for (const provider of catalog) {
+      if (provider.category) categories.add(provider.category);
+      const connection = connectionMap.get(provider.provider_key);
+      const card = await renderMarketplaceCard(provider, connection);
+      list.append(card);
     }
-  } catch (error) { integrationStatus.textContent = error.message; }
+
+    // Populate Workspace Apps in Sidebar
+    const sidebarAppsList = document.querySelector("#sidebar-apps-list");
+    const sidebarAppsCount = document.querySelector("#sidebar-apps-count");
+    if (sidebarAppsList) {
+      sidebarAppsList.replaceChildren();
+      let configuredCount = 0;
+      for (const provider of catalog) {
+        const connection = connectionMap.get(provider.provider_key);
+        const isConfigured = connection?.status === "configured" || connection?.status === "connected";
+        if (isConfigured) configuredCount++;
+
+        const pill = element("div", `app-icon-pill ${isConfigured ? "configured" : ""}`);
+        pill.title = `${provider.display_name} (${isConfigured ? "Configured" : "Available"})`;
+        pill.innerHTML = getLogo(provider.provider_key, 18);
+        pill.addEventListener("click", () => {
+          document.querySelector('.nav-link[data-view="integrations"]')?.click();
+        });
+        sidebarAppsList.append(pill);
+      }
+      if (sidebarAppsCount) {
+        sidebarAppsCount.textContent = `${configuredCount} active`;
+      }
+    }
+
+    if (integrationCategory) {
+      integrationCategory.replaceChildren();
+      for (const cat of categories) {
+        const opt = document.createElement("option");
+        opt.value = cat;
+        opt.textContent = cat === "all" ? "All Categories" : cat;
+        integrationCategory.append(opt);
+      }
+    }
+    integrationStatus.textContent = `${catalog.length} integrations available in catalog.`;
+  } catch (error) {
+    integrationStatus.textContent = error.message;
+  }
 }
 
-document.querySelector("#integrations-refresh").addEventListener("click", loadIntegrationStatus);
-loadIntegrationStatus();
-
-let sessionId = localStorage.getItem("gevaxVoiceSession");
-let socket = null;
-let stream = null;
-let captureContext = null;
-let playbackContext = null;
-let captureNode = null;
-let sourceNode = null;
-let mutedOutput = null;
-let reconnectTimer = null;
-let reconnectCount = 0;
-let workflowTurns = [];
-let workflowMode = "generate";
-let savedWorkflow = null;
-let workflowVoiceSessionId = null;
-let workflowVoiceTranscriptAvailable = false;
-let shouldReconnect = false;
-let nextPlaybackTime = 0;
-let playbackSources = new Set();
-let firstAudioAt = 0;
-let partialMessage = null;
-
-function setStatus(label, kind = "") {
-  statusLabel.textContent = label;
-  statusDot.className = `status-dot ${kind}`.trim();
-}
-
-function showError(message) {
-  errorLabel.hidden = !message;
-  errorLabel.textContent = message || "";
+async function loadKnowledgeDocuments() {
+  if (!knowledgeDocuments) return;
+  try {
+    const documents = await requestIntegration("/v1/knowledge/documents");
+    knowledgeDocuments.replaceChildren();
+    if (!documents.length) {
+      knowledgeStatus.textContent = "No workspace documents have been uploaded.";
+      return;
+    }
+    knowledgeStatus.textContent = `${documents.length} document${documents.length === 1 ? "" : "s"} in this workspace.`;
+    for (const doc of documents) {
+      const item = element("li", "card");
+      const heading = element("div", "conversation-heading");
+      heading.append(element("strong", "", doc.title));
+      heading.append(element("span", `badge ${doc.status === "ready" ? "configured" : "pending"}`, String(doc.status).toUpperCase()));
+      item.append(heading);
+      const meta = [doc.source_filename, doc.page_count ? `${doc.page_count} pages` : null, doc.media_type]
+        .filter(Boolean).join(" · ");
+      if (meta) item.append(element("p", "hint", meta));
+      knowledgeDocuments.append(item);
+    }
+  } catch (error) {
+    knowledgeStatus.textContent = error.message;
+  }
 }
 
 async function refreshWorkspaceTasks() {
+  if (!taskList) return;
   taskStatus.textContent = "Loading tasks…";
   try {
     const response = await fetch("/v1/tasks");
-    if (!response.ok) throw new Error(`Could not load workspace tasks (HTTP ${response.status}).`);
+    if (!response.ok) throw new Error(`Could not load tasks (HTTP ${response.status}).`);
     const tasks = await response.json();
     taskList.replaceChildren();
     if (!tasks.length) {
-      taskStatus.textContent = "No workspace tasks have been created yet.";
+      taskStatus.textContent = "No workspace tasks recorded.";
       return;
     }
-    taskStatus.textContent = `${tasks.length} workspace task${tasks.length === 1 ? "" : "s"}`;
+    taskStatus.textContent = `${tasks.length} active workspace task${tasks.length === 1 ? "" : "s"}`;
     for (const task of tasks) {
-      const item = document.createElement("li");
-      item.className = "task-item";
-      const title = document.createElement("strong");
-      title.textContent = task.title;
-      item.append(title);
-      if (task.description) {
-        const description = document.createElement("p");
-        description.textContent = task.description;
-        item.append(description);
-      }
+      const item = element("li", "card");
+      item.append(element("strong", "", task.title));
+      if (task.description) item.append(element("p", "hint", task.description));
       taskList.append(item);
     }
   } catch (error) {
@@ -238,16 +376,36 @@ async function refreshWorkspaceTasks() {
   }
 }
 
+async function loadWorkspaces() {
+  const selector = document.querySelector("#ws-selector");
+  if (!selector) return;
+  try {
+    const res = await fetch("/v1/workspaces");
+    if (!res.ok) return;
+    const list = await res.json();
+    selector.innerHTML = "";
+    list.forEach(ws => {
+      const opt = document.createElement("option");
+      opt.value = ws.id;
+      opt.textContent = ws.name;
+      if (ws.is_current) opt.selected = true;
+      selector.appendChild(opt);
+    });
+  } catch (err) {
+    console.error("Failed to load workspaces:", err);
+  }
+}
+
 function appendMessage(role, text) {
-  if (!text?.trim()) return;
+  if (!text?.trim() || !messageList) return;
   const item = document.createElement("li");
-  item.className = `message ${role === "user" ? "user" : "assistant"}`;
-  const speaker = document.createElement("span");
-  speaker.className = "speaker";
-  speaker.textContent = role === "user" ? "You" : "GEVAX";
-  const body = document.createElement("span");
-  body.textContent = text;
-  item.append(speaker, body);
+  item.className = `message-item ${role === "user" ? "user" : "assistant"}`;
+  
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  bubble.textContent = text;
+  
+  item.append(bubble);
   messageList.append(item);
   messageList.scrollTop = messageList.scrollHeight;
 }
@@ -261,77 +419,89 @@ function setPartial(role, text, final) {
     appendMessage(role, text);
     return;
   }
-  if (!text) return;
+  if (!text || !messageList) return;
   const item = document.createElement("li");
-  item.className = `message partial ${role === "user" ? "user" : "assistant"}`;
-  item.textContent = text;
+  item.className = `message-item ${role === "user" ? "user" : "assistant"} partial`;
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  bubble.textContent = text;
+  item.append(bubble);
   messageList.append(item);
   partialMessage = item;
 }
 
 function clearPlayback() {
   for (const source of playbackSources) {
-    try { source.stop(); } catch { /* The source may already have ended. */ }
+    try { source.stop(); } catch { /* ignore */ }
   }
   playbackSources.clear();
   nextPlaybackTime = 0;
+  if (voiceBlob) voiceBlob.setState("idle");
 }
 
 async function playPCM(buffer) {
   if (!playbackContext) playbackContext = new AudioContext({ sampleRate: 24000 });
   if (playbackContext.state === "suspended") await playbackContext.resume();
+  
+  if (!analyserNode) {
+    analyserNode = playbackContext.createAnalyser();
+    analyserNode.fftSize = 256;
+  }
+
   const samples = new Int16Array(buffer);
   const audio = playbackContext.createBuffer(1, samples.length, 24000);
   const channel = audio.getChannelData(0);
   for (let index = 0; index < samples.length; index++) channel[index] = samples[index] / 32768;
+  
   const source = playbackContext.createBufferSource();
   source.buffer = audio;
-  source.connect(playbackContext.destination);
+  source.connect(analyserNode);
+  analyserNode.connect(playbackContext.destination);
+
   const startAt = Math.max(playbackContext.currentTime + 0.025, nextPlaybackTime);
   source.start(startAt);
   nextPlaybackTime = startAt + audio.duration;
   playbackSources.add(source);
-  source.onended = () => playbackSources.delete(source);
+  
+  source.onended = () => {
+    playbackSources.delete(source);
+    if (playbackSources.size === 0 && voiceBlob) {
+      voiceBlob.setState("listening");
+    }
+  };
+
+  // Audio-reactive fluid deformation
+  if (voiceBlob) {
+    voiceBlob.setState("speaking");
+    let sum = 0;
+    const len = Math.min(samples.length, 512);
+    for (let i = 0; i < len; i++) sum += Math.abs(channel[i]);
+    voiceBlob.setAudioLevel((sum / len) * 4.5);
+  }
+
   if (!firstAudioAt) {
     firstAudioAt = performance.now();
-    if (window.turnStartedAt) {
-      latencyLabel.textContent = `First audio ${Math.round(firstAudioAt - window.turnStartedAt)} ms`;
+    if (window.turnStartedAt && latencyLabel) {
+      latencyLabel.textContent = `Latency: ${Math.round(firstAudioAt - window.turnStartedAt)} ms`;
     }
   }
-  setStatus("GEVAX is speaking · you can interrupt", "busy");
+  setStatus("GEVAX is speaking · speak to interrupt", "busy");
 }
 
-async function loadPreviousTranscript() {
-  if (!sessionId) return;
-  try {
-    const response = await fetch(`/v1/voice-sessions/${sessionId}/messages`);
-    if (!response.ok) {
-      localStorage.removeItem("gevaxVoiceSession");
-      sessionId = null;
-      return;
+function setStatus(text, tone = "idle") {
+  if (statusLabel) statusLabel.textContent = text;
+  if (statusDot) {
+    statusDot.className = "status-dot";
+    if (tone === "live") {
+      statusDot.classList.add("listening");
+      if (voiceBlob) voiceBlob.setState("listening");
+    } else if (tone === "busy") {
+      statusDot.classList.add("connected");
+      if (voiceBlob) voiceBlob.setState("speaking");
+    } else {
+      if (voiceBlob) voiceBlob.setState("idle");
     }
-    const messages = await response.json();
-    for (const message of messages) appendMessage(message.role, message.text);
-    sessionLabel.textContent = `Saved session ${sessionId.slice(0, 8)} · resume on start`;
-  } catch {
-    // History can be loaded after the server becomes available.
   }
-}
-
-async function createSession() {
-  const response = await fetch("/v1/voice-sessions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ schema_version: "v1", locale: navigator.language || "en" }),
-  });
-  if (!response.ok) throw new Error(`Could not start a voice session (HTTP ${response.status}).`);
-  const data = await response.json();
-  sessionId = data.id;
-  localStorage.setItem("gevaxVoiceSession", sessionId);
-  localStorage.setItem("gevaxLastVoiceSession", sessionId);
-  workflowVoiceTranscriptAvailable = false;
-  workflowVoiceButton.disabled = true;
-  sessionLabel.textContent = `Session ${sessionId.slice(0, 8)}`;
 }
 
 function openSocket() {
@@ -340,326 +510,256 @@ function openSocket() {
     const candidate = new WebSocket(`${scheme}//${location.host}/v1/voice-sessions/${sessionId}/live`);
     candidate.binaryType = "arraybuffer";
     let settled = false;
+
     candidate.onopen = () => {
       socket = candidate;
       reconnectCount = 0;
       if (!settled) { settled = true; resolve(); }
     };
+
     candidate.onmessage = async (event) => {
       if (typeof event.data !== "string") {
         await playPCM(event.data);
         return;
       }
       const message = JSON.parse(event.data);
-      if (["lookup_status", "web_sources", "weather_result", "interrupted"].includes(message.type)
-          && Number.isInteger(message.epoch)) {
-        if (message.epoch < lookupEpoch) return;
-        lookupEpoch = message.epoch;
-      }
       if (message.type === "session") {
         lookupEpoch = 0;
         setStatus("Listening · speak naturally", "live");
-        webInfoStatus.textContent = `${message.search_enabled ? "Live web search available (free quota applies)" : "Live web search unavailable; ordinary conversation still works"} · ${message.weather_enabled ? "Weather via Open-Meteo" : "Weather lookup disabled"}.`;
-      }
-      if (message.type === "lookup_status") {
-        if (message.status === "cleared") {
-          webInfoSources.replaceChildren();
-          webInfoStatus.textContent = "Looking up information only when needed. Speak to interrupt or ask something new.";
-        } else {
-          const label = message.lookup === "web_search" ? "Live web search" : message.lookup === "get_weather" ? "Weather lookup" : "Lookup";
-          webInfoStatus.textContent = message.status === "searching" || message.status === "loading"
-            ? `${label} in progress…` : `${label} unavailable${message.message ? `: ${message.message}` : "."}`;
-        }
       }
       if (message.type === "web_sources") showWebSources(message);
-      if (message.type === "weather_result") {
-        const data = message.data || {};
-        webInfoStatus.textContent = `Weather data for ${String(data.location || "the requested place")} from ${String(data.source || "Open-Meteo")}. Current values were provided to the voice response.`;
-        webInfoSources.replaceChildren();
-        const item = document.createElement("li");
-        const href = safeHttpUrl(data.source_url);
-        if (href) {
-          const link = document.createElement("a"); link.href = href; link.target = "_blank"; link.rel = "noopener noreferrer";
-          link.textContent = "Open-Meteo weather source and attribution"; item.append(link); webInfoSources.append(item);
-        }
+      if (message.type === "knowledge_sources") {
+        renderKnowledgeSources(voiceKnowledgeSources, message.results);
       }
       if (message.type === "transcript") {
         setPartial(message.role, message.text, message.final);
-        if (message.role === "user" && message.final && message.text?.trim()) {
-          workflowVoiceTranscriptAvailable = true;
-          workflowVoiceButton.disabled = false;
-        }
       }
       if (message.type === "interrupted") {
         clearPlayback();
-        webInfoSources.replaceChildren();
-        webInfoStatus.textContent = "Previous lookup cleared after interruption.";
-        setStatus("Listening · GEVAX stopped so you can continue", "live");
+        setStatus("Listening · GEVAX stopped", "live");
       }
       if (message.type === "turn_complete") {
         firstAudioAt = 0;
         window.turnStartedAt = 0;
         setStatus("Listening · speak naturally", "live");
-        if (sessionId) void refreshWorkflowVoiceAvailability(sessionId, true);
       }
       if (message.type === "error") {
-        shouldReconnect = false;
-        showError(message.message);
-        setStatus("Voice connection needs attention");
+        const msg = message.message || "Voice connection error";
+        console.error("GEVAX voice error:", message.code, msg);
+        setStatus("Voice error — reconnect", "idle");
+        if (voiceBlob) voiceBlob.setState("disconnected");
+        if (errorLabel) errorLabel.textContent = msg;
+        // Don't call stopSession here — let onclose handle cleanup
       }
     };
-    candidate.onerror = () => {
-      if (!settled) { settled = true; reject(new Error("Could not connect to the voice service.")); }
+
+    candidate.onerror = (ev) => {
+      console.error("WebSocket error:", ev);
+      if (!settled) { settled = true; reject(new Error("Voice connection error.")); }
     };
-    candidate.onclose = () => {
-      if (socket === candidate) socket = null;
-      if (!shouldReconnect) return;
-      if (reconnectCount >= 5) {
-        setStatus("Connection lost");
-        showError("The voice session could not reconnect. Start a new session and try again.");
-        return;
+    candidate.onclose = (ev) => {
+      if (socket === candidate) {
+        socket = null;
+        // If the socket closed while session was active, clean up UI
+        if (startButton && !startButton.disabled) return; // already stopped
+        stopMicrophone();
+        clearPlayback();
+        if (startButton) startButton.disabled = false;
+        if (stopButton) stopButton.disabled = true;
+        if (ev.code !== 1000 && ev.code !== 1001) {
+          setStatus("Disconnected — click Start speaking to reconnect", "idle");
+          if (voiceBlob) voiceBlob.setState("disconnected");
+        } else {
+          setStatus("Ready to connect", "idle");
+          if (voiceBlob) voiceBlob.setState("idle");
+        }
       }
-      reconnectCount++;
-      setStatus(`Reconnecting (${reconnectCount}/5)…`, "busy");
-      reconnectTimer = setTimeout(() => openSocket().catch(scheduleReconnect), Math.min(500 * (2 ** (reconnectCount - 1)), 8000));
     };
   });
 }
 
-function scheduleReconnect(error) {
-  if (!shouldReconnect) return;
-  if (reconnectCount >= 5) {
-    showError(error.message);
-    setStatus("Connection lost");
-    return;
-  }
-  reconnectCount++;
-  reconnectTimer = setTimeout(() => openSocket().catch(scheduleReconnect), Math.min(500 * (2 ** (reconnectCount - 1)), 8000));
-}
+let micStream = null;
+let captureContext = null;
+let sourceNode = null;
+let workletNode = null;
 
 async function startMicrophone() {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone access requires a supported browser on localhost or HTTPS.");
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Microphone access requires a supported browser on localhost or HTTPS.");
+  }
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
   });
   captureContext = new AudioContext({ sampleRate: 16000 });
-  if (captureContext.sampleRate !== 16000) throw new Error("This browser could not prepare 16 kHz microphone audio.");
+  if (captureContext.state === "suspended") {
+    await captureContext.resume();
+  }
   await captureContext.audioWorklet.addModule("/assets/pcm-capture.js");
-  sourceNode = captureContext.createMediaStreamSource(stream);
-  captureNode = new AudioWorkletNode(captureContext, "pcm16-capture", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-  mutedOutput = captureContext.createGain();
-  mutedOutput.gain.value = 0;
-  sourceNode.connect(captureNode).connect(mutedOutput).connect(captureContext.destination);
-  captureNode.port.onmessage = ({ data }) => {
-    if (data instanceof ArrayBuffer) {
-      if (socket?.readyState === WebSocket.OPEN) socket.send(data);
-      return;
-    }
-    if (data.type === "speech_start") {
+  sourceNode = captureContext.createMediaStreamSource(micStream);
+  workletNode = new AudioWorkletNode(captureContext, "pcm16-capture");
+
+  workletNode.port.onmessage = (event) => {
+    if (event.data?.type === "speech_start") {
       window.turnStartedAt = performance.now();
-      latencyLabel.textContent = "";
-      webInfoSources.replaceChildren();
-      lookupEpoch++;
-      webInfoStatus.textContent = "New voice turn started. Previous live sources were cleared.";
-      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "speech_start" }));
-      setStatus("You are speaking…", "live");
-    } else if (data.type === "speech_end" && socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "audio_stream_end" }));
-      setStatus("GEVAX is thinking…", "busy");
+      firstAudioAt = 0;
+      setStatus("Listening · speak naturally", "live");
+      clearPlayback();
+    } else if (event.data instanceof ArrayBuffer && socket?.readyState === WebSocket.OPEN) {
+      socket.send(event.data);
     }
   };
+  sourceNode.connect(workletNode);
 }
 
-async function begin() {
-  showError("");
-  if (!sessionId) {
-    messageList.replaceChildren();
-    latencyLabel.textContent = "";
-    partialMessage = null;
+function stopMicrophone() {
+  if (workletNode) {
+    try { workletNode.disconnect(); } catch {}
+    workletNode = null;
   }
-  startButton.disabled = true;
-  setStatus("Requesting microphone permission…", "busy");
-  try {
-    await startMicrophone();
-    if (!sessionId) await createSession();
-    shouldReconnect = true;
-    await openSocket();
-    stopButton.disabled = false;
-  } catch (error) {
-    shouldReconnect = false;
-    await releaseAudio();
-    setStatus("Ready to connect");
-    showError(error?.name === "NotAllowedError" ? "Microphone permission was denied. Allow microphone access in your browser and try again." : error.message);
-    startButton.disabled = false;
+  if (sourceNode) {
+    try { sourceNode.disconnect(); } catch {}
+    sourceNode = null;
+  }
+  if (micStream) {
+    try { micStream.getTracks().forEach((track) => track.stop()); } catch {}
+    micStream = null;
+  }
+  if (captureContext) {
+    try { captureContext.close(); } catch {}
+    captureContext = null;
   }
 }
 
-async function releaseAudio() {
-  captureNode?.disconnect();
-  sourceNode?.disconnect();
-  mutedOutput?.disconnect();
-  stream?.getTracks().forEach((track) => track.stop());
-  if (captureContext && captureContext.state !== "closed") await captureContext.close();
-  captureNode = sourceNode = mutedOutput = stream = captureContext = null;
-}
-
-async function stop() {
-  shouldReconnect = false;
-  clearTimeout(reconnectTimer);
+async function startSession() {
   clearPlayback();
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: "stop" }));
-    socket.close(1000, "User stopped voice session");
-  }
-  socket = null;
-  await releaseAudio();
-  if (playbackContext && playbackContext.state !== "closed") await playbackContext.close();
-  playbackContext = null;
-  firstAudioAt = 0;
-  window.turnStartedAt = 0;
-  if (sessionId) {
-    try { await fetch(`/v1/voice-sessions/${sessionId}/end`, { method: "POST" }); } catch { /* The websocket already stops upstream audio. */ }
-    localStorage.setItem("gevaxLastVoiceSession", sessionId);
-  }
-  sessionId = null;
-  localStorage.removeItem("gevaxVoiceSession");
-  sessionLabel.textContent = "No active session";
-  startButton.disabled = false;
-  stopButton.disabled = true;
-  setStatus("Session stopped");
-}
+  setStatus("Connecting voice pipeline…", "busy");
+  if (voiceBlob) voiceBlob.setState("processing");
 
-startButton.addEventListener("click", begin);
-stopButton.addEventListener("click", stop);
-const initialVoiceSessionId = localStorage.getItem("gevaxLastVoiceSession") || sessionId;
-if (initialVoiceSessionId) localStorage.setItem("gevaxLastVoiceSession", initialVoiceSessionId);
-workflowVoiceButton.disabled = true;
-
-async function refreshWorkflowVoiceAvailability(voiceId = initialVoiceSessionId, renderMessages = false) {
-  workflowVoiceTranscriptAvailable = false;
-  workflowVoiceButton.disabled = true;
-  if (!voiceId) return;
   try {
-    const response = await fetch(`/v1/voice-sessions/${voiceId}/messages`);
-    if (!response.ok) return;
-    const messages = await response.json();
-    workflowVoiceTranscriptAvailable = messages.some(
-      (message) => message.role === "user" && message.text?.trim(),
-    );
-    workflowVoiceButton.disabled = !workflowVoiceTranscriptAvailable;
-    if (renderMessages && voiceId === sessionId) {
-      messageList.replaceChildren();
-      partialMessage = null;
-      for (const message of messages) appendMessage(message.role, message.text);
-    }
-  } catch {
-    // The button stays disabled until transcript history can be verified.
-  }
-}
-
-function showWorkflowResponse(data) {
-  workflowStatus.textContent = data.status === "ready" ? "Validated draft saved" : "Needs clarification";
-  workflowQuestion.textContent = data.clarification_question || "";
-  if (data.workflow) {
-    savedWorkflow = data.workflow;
-    workflowRefineButton.disabled = false;
-    workflowResult.textContent = JSON.stringify(data.workflow, null, 2);
-    workflowResult.hidden = false;
-    workflowMode = "generate";
-    workflowTurns = [];
-    workflowVoiceSessionId = null;
-    window.dispatchEvent(new CustomEvent("gevax:workflow", { detail: data.workflow }));
-  } else {
-    workflowResult.textContent = JSON.stringify(data.analysis, null, 2);
-    workflowResult.hidden = false;
-    if (data.clarification_question) workflowTurns.push({ role: "assistant", text: data.clarification_question });
-  }
-}
-
-async function generateOrRefineWorkflow(mode, voiceSessionId = null) {
-  const text = workflowInput.value.trim();
-  if (text) {
-    workflowTurns.push({ role: "user", text });
-    workflowInput.value = "";
-  }
-  if (!workflowTurns.length && !voiceSessionId) {
-    workflowQuestion.textContent = "Describe the task or answer the clarification question first.";
-    return;
-  }
-  workflowMode = mode;
-  workflowGenerateButton.disabled = true;
-  workflowVoiceButton.disabled = true;
-  workflowRefineButton.disabled = true;
-  workflowStatus.textContent = "Understanding your request…";
-  workflowQuestion.textContent = "";
-  try {
-    const body = { schema_version: "v1", turns: workflowTurns };
-    if (voiceSessionId) workflowVoiceSessionId = voiceSessionId;
-    if (workflowVoiceSessionId) body.voice_session_id = workflowVoiceSessionId;
-    if (mode === "refine" && savedWorkflow) {
-      body.workflow_id = savedWorkflow.id;
-      body.expected_revision = savedWorkflow.revision;
-    }
-    const response = await fetch("/v1/workflows/generate", {
+    const res = await fetch("/v1/voice-sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ locale: "en-US" }),
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || `Workflow request failed (HTTP ${response.status}).`);
-    showWorkflowResponse(data);
-  } catch (error) {
-    workflowStatus.textContent = "Could not generate a draft";
-    workflowQuestion.textContent = error.message;
-  } finally {
-    workflowGenerateButton.disabled = false;
-    workflowVoiceButton.disabled = !workflowVoiceTranscriptAvailable;
-    workflowRefineButton.disabled = !savedWorkflow;
+    if (!res.ok) throw new Error("Could not initialize voice session.");
+    const data = await res.json();
+    sessionId = data.id;
+    if (sessionLabel) sessionLabel.textContent = `Session ${sessionId.slice(0, 8)}`;
+
+    await openSocket();
+    await startMicrophone();
+
+    startButton.disabled = true;
+    stopButton.disabled = false;
+    setStatus("Listening · speak naturally", "live");
+    if (voiceBlob) voiceBlob.setState("listening");
+  } catch (err) {
+    setStatus("Microphone or connection error");
+    if (voiceBlob) voiceBlob.setState("disconnected");
+    console.error("Start voice session error:", err);
+    alert("Microphone / Voice error: " + (err.message || err));
+    await stopSession();
   }
 }
 
-workflowGenerateButton.addEventListener("click", () => {
-  if (workflowMode !== "generate") {
-    workflowTurns = [];
-    workflowVoiceSessionId = null;
+async function stopSession() {
+  stopMicrophone();
+  if (socket) {
+    try { socket.close(); } catch {}
+    socket = null;
   }
-  generateOrRefineWorkflow("generate");
-});
-document.querySelector("#tasks-refresh").addEventListener("click", refreshWorkspaceTasks);
-window.addEventListener("gevax:tasks-updated", refreshWorkspaceTasks);
-workflowVoiceButton.addEventListener("click", async () => {
-  const voiceId = localStorage.getItem("gevaxLastVoiceSession");
-  if (!voiceId) return;
-  workflowVoiceButton.disabled = true;
+  clearPlayback();
+  startButton.disabled = false;
+  stopButton.disabled = true;
+  setStatus("Ready to connect", "idle");
+  if (voiceBlob) voiceBlob.setState("idle");
+}
+
+function initNavigation() {
+  const links = document.querySelectorAll(".nav-link[data-view]");
+  const titleEl = document.querySelector("#page-title");
+
+  links.forEach(link => {
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      const view = link.dataset.view;
+
+      links.forEach(l => l.classList.remove("active"));
+      link.classList.add("active");
+
+      document.querySelectorAll(".view-section").forEach(sec => {
+        sec.classList.remove("active");
+      });
+      const activeSec = document.querySelector(`#view-${view}`);
+      if (activeSec) activeSec.classList.add("active");
+
+      const titles = {
+        voice: "Voice Assistant",
+        dashboard: "Operational Overview",
+        workspaces: "Workspaces & Intelligent Planning",
+        workflows: "Workflow Graph & DAG Automation",
+        integrations: "Integration Marketplace",
+        knowledge: "Workspace Knowledge Base",
+        approvals: "Approval Centre",
+        tasks: "Workspace Tasks",
+        executions: "Execution Telemetry",
+      };
+      if (titleEl) titleEl.textContent = titles[view] || "GEVAX";
+    });
+  });
+}
+
+// Event Listeners
+if (startButton) startButton.addEventListener("click", startSession);
+if (stopButton) stopButton.addEventListener("click", stopSession);
+
+document.querySelector("#ws-selector")?.addEventListener("change", async (e) => {
+  const wsId = e.target.value;
+  if (!wsId) return;
   try {
-    const historyResponse = await fetch(`/v1/voice-sessions/${voiceId}/messages`);
-    if (!historyResponse.ok) throw new Error("Could not load that voice session’s transcript.");
-    const messages = await historyResponse.json();
-    if (!messages.some((message) => message.role === "user" && message.text?.trim())) {
-      workflowVoiceTranscriptAvailable = false;
-      workflowQuestion.textContent =
-        "No saved speech transcript in that session yet. Speak a complete turn, wait for the transcript, then try again.";
-      return;
-    }
-    workflowVoiceTranscriptAvailable = true;
-  } catch (error) {
-    workflowQuestion.textContent = error.message;
-    return;
-  } finally {
-    workflowVoiceButton.disabled = !workflowVoiceTranscriptAvailable;
+    await fetch(`/v1/workspaces/${wsId}/switch`, { method: "POST" });
+    await refreshWorkspaceTasks();
+    await loadKnowledgeDocuments();
+  } catch (err) {
+    console.error("Workspace switch failed:", err);
   }
-  workflowTurns = [];
-  workflowVoiceSessionId = voiceId;
-  generateOrRefineWorkflow("generate", voiceId);
-});
-workflowRefineButton.addEventListener("click", () => generateOrRefineWorkflow("refine"));
-window.addEventListener("beforeunload", () => {
-  shouldReconnect = false;
-  if (socket?.readyState === WebSocket.OPEN) socket.close(1000, "Page closing; session may resume");
-  stream?.getTracks().forEach((track) => track.stop());
 });
 
-loadPreviousTranscript();
-refreshWorkflowVoiceAvailability();
-initWorkflowEditor();
-refreshWorkspaceTasks();
+// Draft Generation with DAG Canvas Binding
+if (workflowGenerateButton) {
+  workflowGenerateButton.addEventListener("click", async () => {
+    const text = workflowInput?.value?.trim();
+    if (!text) return;
+    workflowStatus.textContent = "Analyzing intent and generating DAG...";
+    try {
+      const res = await fetch("/v1/workflows/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ schema_version: "v1", source_text: text }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Generation failed.");
+      workflowStatus.textContent = "Draft generated & validated.";
+      if (data.workflow && workflowCanvas) {
+        workflowCanvas.setDefinition(data.workflow);
+      }
+    } catch (err) {
+      workflowStatus.textContent = err.message;
+    }
+  });
+}
+
+// Startup Initialization
+document.addEventListener("DOMContentLoaded", async () => {
+  initNavigation();
+  await loadWorkspaces();
+  await loadIntegrationStatus();
+  await loadKnowledgeDocuments();
+  await refreshWorkspaceTasks();
+  initWorkflowEditor();
+});

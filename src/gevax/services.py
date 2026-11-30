@@ -138,38 +138,35 @@ def add_message(
 
 
 def ingest_document(
-    session: Session, principal: Principal, title: str, text: str, source_uri: str | None
+    session: Session,
+    principal: Principal,
+    title: str,
+    text: str,
+    source_uri: str | None,
+    *,
+    embedder=None,
 ) -> KnowledgeDocument:
-    document = KnowledgeDocument(
-        workspace_id=principal.workspace_id,
-        owner_id=principal.user_id,
+    from gevax.document_intelligence import ExtractedPage
+    from gevax.knowledge_service import index_document
+
+    document, _deduplicated = index_document(
+        session,
+        principal,
         title=title,
-        content_text=text,
-        content_hash=hashlib.sha256(text.encode()).hexdigest(),
+        pages=[ExtractedPage(None, text)],
+        original_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         source_uri=source_uri,
-        status="ready",
+        embedder=embedder,
     )
-    session.add(document)
-    audit(session, principal, "knowledge.ingested", "knowledge_document", document.id)
-    session.commit()
     return document
 
 
-def retrieve_knowledge(session: Session, workspace_id: str, query: str, limit: int = 5):
-    # Foundation retrieval is deterministic lexical matching. Replace behind this interface with embeddings.
-    needle = f"%{query.strip()[:120]}%"
-    return list(
-        session.scalars(
-            select(KnowledgeDocument)
-            .where(
-                KnowledgeDocument.workspace_id == workspace_id,
-                KnowledgeDocument.status == "ready",
-                KnowledgeDocument.content_text.ilike(needle),
-            )
-            .order_by(KnowledgeDocument.updated_at.desc())
-            .limit(min(limit, 10))
-        )
-    )
+def retrieve_knowledge(
+    session: Session, workspace_id: str, query: str, limit: int = 5, *, embedder=None
+):
+    from gevax.knowledge_service import retrieve_knowledge as retrieve_chunks
+
+    return retrieve_chunks(session, workspace_id, query, limit=limit, embedder=embedder)
 
 
 def _version_change_summary(
@@ -441,9 +438,7 @@ def _pin_capability_versions(definition: dict[str, Any]) -> dict[str, Any]:
 
 
 TOOL_CATALOG = DEFAULT_REGISTRY.tool_catalog()
-INTEGRATION_KEYS = {
-    *DEFAULT_REGISTRY.integration_keys()
-}
+INTEGRATION_KEYS = {*DEFAULT_REGISTRY.integration_keys()}
 
 
 def validate_workflow(definition: dict[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
@@ -637,8 +632,7 @@ def validate_workflow(definition: dict[str, Any]) -> tuple[list[str], list[dict[
             )
         elif (
             node.get("capability_version") is not None
-            and node.get("capability_version")
-            != DEFAULT_REGISTRY.capability(kind).manifest.version
+            and node.get("capability_version") != DEFAULT_REGISTRY.capability(kind).manifest.version
         ):
             issues.append(
                 {
@@ -667,7 +661,9 @@ def validate_workflow(definition: dict[str, Any]) -> tuple[list[str], list[dict[
                 )
             continue
         try:
-            capability_definition = DEFAULT_REGISTRY.capability(kind, node.get("capability_version"))
+            capability_definition = DEFAULT_REGISTRY.capability(
+                kind, node.get("capability_version")
+            )
             capability_definition.validate_input(config)
         except IntegrationFailure:
             continue
@@ -899,12 +895,23 @@ def integration_snapshot(
             "provider_key": connector_manifest.provider_key,
             "integration_id": row.id if row else None,
             "connection_revision": configuration_revision(
-                {"config": material_config, "enabled": row.enabled if row else False}
+                {
+                    "config": material_config,
+                    "enabled": row.enabled if row else False,
+                    "revision": row.revision if row else 0,
+                    "status": row.connection_status if row else "not_configured",
+                    "provider_key": row.provider_key if row else None,
+                    "external_account_id": row.external_account_id if row else None,
+                    "external_account_label": row.external_account_label if row else None,
+                }
             ),
             "channel_label": config.get("channel_label", ""),
             "credential_fingerprint": config.get("credential_fingerprint", ""),
             "permission_revision": configuration_revision(
-                {"permissions": [], "authentication_method": connector_manifest.authentication_method}
+                {
+                    "permissions": sorted(row.granted_scopes_json or []) if row else [],
+                    "authentication_method": connector_manifest.authentication_method,
+                }
             ),
             "connector_version": connector_manifest.connector_version,
             "workspace_policy_revision": "v1",
@@ -1057,6 +1064,9 @@ def execute_workflow(
     session.add(execution)
     try:
         session.flush()
+        # Commit the execution claim before any workflow action can cause a side effect.
+        # UNIQUE(approval_id) then protects against duplicate starts even across requests.
+        session.commit()
     except IntegrityError:
         session.rollback()
         raise DomainError(
@@ -1083,6 +1093,7 @@ def execute_workflow(
                 )
                 continue
             step_started_at = datetime.now(UTC)
+            durable_step = None
             try:
                 if node["kind"] == "workflow.condition":
                     actual = input_values[config["input"]]
@@ -1123,11 +1134,29 @@ def execute_workflow(
                         credential_resolver=DEFAULT_CREDENTIAL_RESOLVER,
                         execution_id=execution.id,
                     )
+                    durable_step = ExecutionStep(
+                        workspace_id=principal.workspace_id,
+                        execution_id=execution.id,
+                        node_key=key,
+                        status="running",
+                        input_json=config,
+                        output_json={},
+                        sequence=sequence,
+                        started_at=step_started_at,
+                    )
+                    session.add(durable_step)
+                    # If the process stops after the provider accepts an action, this
+                    # committed row remains a reconciliation marker and is never retried.
+                    session.commit()
                     step_output = dispatch_capability(
                         node["kind"], config, context, node.get("capability_version")
                     )
-                session.add(
-                    ExecutionStep(
+                if durable_step is not None:
+                    durable_step.status = "succeeded"
+                    durable_step.output_json = step_output
+                    durable_step.finished_at = datetime.now(UTC)
+                else:
+                    session.add(ExecutionStep(
                         workspace_id=principal.workspace_id,
                         execution_id=execution.id,
                         node_key=key,
@@ -1137,8 +1166,9 @@ def execute_workflow(
                         sequence=sequence,
                         started_at=step_started_at,
                         finished_at=datetime.now(UTC),
-                    )
-                )
+                    ))
+                if durable_step is not None:
+                    session.commit()
                 for edge in outgoing[key]:
                     if (
                         node["kind"] != "workflow.condition"
@@ -1153,12 +1183,30 @@ def execute_workflow(
                 IntegrationFailure,
             ) as step_error:
                 step_finished_at = datetime.now(UTC)
-                session.add(
-                    ExecutionStep(
+                if durable_step is not None:
+                    durable_step.status = (
+                        "outcome_uncertain"
+                        if isinstance(step_error, IntegrationFailure)
+                        and step_error.outcome_uncertain
+                        else "failed"
+                    )
+                    durable_step.error_text = (
+                        step_error.code
+                        if isinstance(step_error, IntegrationFailure)
+                        else type(step_error).__name__
+                    )
+                    durable_step.finished_at = step_finished_at
+                else:
+                    session.add(ExecutionStep(
                         workspace_id=principal.workspace_id,
                         execution_id=execution.id,
                         node_key=key,
-                        status="failed",
+                        status=(
+                            "outcome_uncertain"
+                            if isinstance(step_error, IntegrationFailure)
+                            and step_error.outcome_uncertain
+                            else "failed"
+                        ),
                         input_json=config,
                         output_json={},
                         error_text=(
@@ -1169,10 +1217,18 @@ def execute_workflow(
                         sequence=sequence,
                         started_at=step_started_at,
                         finished_at=step_finished_at,
-                    )
+                    ))
+                execution.status = (
+                    "outcome_uncertain"
+                    if isinstance(step_error, IntegrationFailure) and step_error.outcome_uncertain
+                    else "failed"
                 )
-                execution.status = "failed"
-                execution.error_summary = f"Step {key} failed"
+                execution.error_summary = (
+                    f"Step {key} outcome is uncertain; the provider may have accepted the action. "
+                    "Check the provider before creating a new approval."
+                    if execution.status == "outcome_uncertain"
+                    else f"Step {key} failed"
+                )
                 for skipped_sequence, skipped_key in enumerate(order[sequence + 1 :], sequence + 1):
                     session.add(
                         ExecutionStep(

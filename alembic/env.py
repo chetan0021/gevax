@@ -2,10 +2,13 @@ import os
 from logging.config import fileConfig
 from pathlib import Path
 
-from sqlalchemy import engine_from_config, pool
 from dotenv import load_dotenv
+from sqlalchemy import engine_from_config, pool
+
+from gevax.migration_safety import assert_migration_target, explicit_migration_authorization
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
 
 import gevax.models  # noqa: F401 - registers model metadata
@@ -16,6 +19,17 @@ config = context.config
 if config.config_file_name:
     fileConfig(config.config_file_name)
 database_url = os.getenv("GEVAX_DATABASE_URL") or config.get_main_option("sqlalchemy.url")
+command = getattr(getattr(config, "cmd_opts", None), "cmd", None)
+operation = command if isinstance(command, str) else getattr(command, "__name__", None)
+REMOTE_MIGRATION_AUTHORIZATION = explicit_migration_authorization(
+    cli_arguments=context.get_x_argument(as_dictionary=True),
+    config_attributes=config.attributes,
+)
+assert_migration_target(
+    database_url,
+    operation=operation,
+    authorization=REMOTE_MIGRATION_AUTHORIZATION,
+)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
