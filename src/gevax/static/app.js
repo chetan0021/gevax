@@ -446,6 +446,9 @@ async function playPCM(buffer) {
   if (!analyserNode) {
     analyserNode = playbackContext.createAnalyser();
     analyserNode.fftSize = 256;
+    analyserNode.smoothingTimeConstant = 0.82;
+    analyserNode.connect(playbackContext.destination);
+    if (voiceBlob) voiceBlob.setAnalyser(analyserNode);
   }
 
   const samples = new Int16Array(buffer);
@@ -456,7 +459,6 @@ async function playPCM(buffer) {
   const source = playbackContext.createBufferSource();
   source.buffer = audio;
   source.connect(analyserNode);
-  analyserNode.connect(playbackContext.destination);
 
   const startAt = Math.max(playbackContext.currentTime + 0.025, nextPlaybackTime);
   source.start(startAt);
@@ -470,13 +472,8 @@ async function playPCM(buffer) {
     }
   };
 
-  // Audio-reactive fluid deformation
   if (voiceBlob) {
     voiceBlob.setState("speaking");
-    let sum = 0;
-    const len = Math.min(samples.length, 512);
-    for (let i = 0; i < len; i++) sum += Math.abs(channel[i]);
-    voiceBlob.setAudioLevel((sum / len) * 4.5);
   }
 
   if (!firstAudioAt) {

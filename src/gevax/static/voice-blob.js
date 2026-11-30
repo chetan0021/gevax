@@ -1,15 +1,17 @@
 /**
  * GEVAX Signature 3D Fluid Voice Blob
- * High-impact deep magnetic jelly waves (Fomosphere-inspired)
- * with vivid, dark-depth Gemini iridescent colors on pitch-black.
+ * Real-time 60fps WebAudio AnalyserNode music visualizer (Bass / Mid / Treble)
+ * with smooth phase-accumulated magnetic jelly waves and dark glossy Gemini colors.
  */
 
 import * as THREE from "/assets/vendor/three.module.js";
 
 const VERTEX_SHADER = /* glsl */ `
-  uniform float uTime;
+  uniform float uPhase;   // smoothly accumulated wave phase (prevents jitter/vibration)
   uniform float uState;   // 0:disconnected 1:idle 2:listening 3:processing 4:speaking 5:interrupted
-  uniform float uAudio;   // 0..1 audio level
+  uniform float uBass;    // 0..1 smoothed low-frequency energy
+  uniform float uMid;     // 0..1 smoothed vocal-mid energy
+  uniform float uTreble;  // 0..1 smoothed high-frequency energy
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
@@ -62,37 +64,29 @@ const VERTEX_SHADER = /* glsl */ `
     return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
   }
 
-  // Deep sculptural magnetic jelly folds (Fomosphere-style)
   float getDisplacement(vec3 p) {
-    float speed =
-      uState < 0.5 ? 0.14 :   // disconnected
-      uState < 1.5 ? 0.36 :   // idle: fluid jelly motion
-      uState < 2.5 ? 0.58 :   // listening: responsive
-      uState < 3.5 ? 0.92 :   // processing: energetic morph
-      uState < 4.5 ? 0.72 :   // speaking: reactive jelly
-                     0.85;    // interrupted
+    float t = uPhase;
 
-    float t = uTime * speed;
+    // Smooth domain-warped magnetic jelly folds driven by music bands
+    float warp1 = snoise(p * 0.62 + vec3(t * 0.28, -t * 0.20, t * 0.24));
+    float warp2 = snoise(p * 0.78 - vec3(t * 0.18, t * 0.26, -t * 0.15));
 
-    // Domain warp creates sweeping, twisting magnetic ribbons/folds
-    float warp1 = snoise(p * 0.65 + vec3(t * 0.32, -t * 0.24, t * 0.28));
-    float warp2 = snoise(p * 0.80 - vec3(t * 0.22, t * 0.30, -t * 0.18));
+    // Low-frequency sculptural ridges + pitch-reactive harmonic ripples
+    float fold1 = sin(p.x * 2.0 + p.y * 2.3 + warp1 * 2.4 + t * 0.65);
+    float fold2 = cos(p.z * 1.9 - p.y * 1.7 + warp2 * 2.0 - t * 0.50);
+    float trebleRipple = snoise(p * 1.45 + vec3(0.0, t * 0.6, 0.0)) * (0.12 + uTreble * 0.35);
 
-    // Deep sculptural ridges & valleys
-    float fold1 = sin(p.x * 2.1 + p.y * 2.4 + warp1 * 2.6 + t * 0.75);
-    float fold2 = cos(p.z * 2.0 - p.y * 1.8 + warp2 * 2.2 - t * 0.55);
-    float raw = fold1 * 0.58 + fold2 * 0.42;
+    float raw = fold1 * (0.55 + uBass * 0.25) + fold2 * (0.45 + uMid * 0.25) + trebleRipple;
 
-    // High-impact magnetic wave amplitude
-    float amp =
+    float baseAmp =
       uState < 0.5 ? 0.08 :
-      uState < 1.5 ? 0.24 :
-      uState < 2.5 ? 0.30 :
-      uState < 3.5 ? 0.35 :
-      uState < 4.5 ? (0.26 + min(uAudio, 1.0) * 0.36) :
-                     0.32;
+      uState < 1.5 ? 0.22 :
+      uState < 2.5 ? 0.26 :
+      uState < 3.5 ? 0.30 :
+      uState < 4.5 ? (0.24 + uBass * 0.16 + uMid * 0.14) :
+                     0.28;
 
-    return raw * amp;
+    return raw * baseAmp;
   }
 
   void main() {
@@ -100,7 +94,6 @@ const VERTEX_SHADER = /* glsl */ `
     vDisp = disp;
     vLocalPos = position;
 
-    // Central finite-difference normal recalculation projected onto tangent plane
     float eps = 0.014;
     float dX = (getDisplacement(position + vec3(eps, 0.0, 0.0)) - getDisplacement(position - vec3(eps, 0.0, 0.0))) / (2.0 * eps);
     float dY = (getDisplacement(position + vec3(0.0, eps, 0.0)) - getDisplacement(position - vec3(0.0, eps, 0.0))) / (2.0 * eps);
@@ -122,9 +115,11 @@ const VERTEX_SHADER = /* glsl */ `
 const FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
-  uniform float uTime;
+  uniform float uPhase;
   uniform float uState;
-  uniform float uAudio;
+  uniform float uBass;
+  uniform float uMid;
+  uniform float uTreble;
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
@@ -136,77 +131,72 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 V = normalize(vViewDir);
 
     float NdotV = max(dot(N, V), 0.0);
-    float fresnel = pow(1.0 - NdotV, 2.2);
+    float fresnel = pow(1.0 - NdotV, 2.5);
 
-    // Depth factor from displacement: deep valleys = 0.0 (pitch dark), high ridges = 1.0 (vivid)
-    float ridge = smoothstep(-0.28, 0.28, vDisp);
+    // Deep valley shadows -> vivid jewel ridges
+    float ridge = smoothstep(-0.26, 0.26, vDisp);
 
-    // Vivid Gemini Star Colors (saturated jewel tones — no milky grey wash-out)
-    vec3 cPitchBlack  = vec3(0.012, 0.010, 0.030);
-    vec3 cGeminiBlue  = vec3(0.140, 0.440, 1.000); // #2470FF
-    vec3 cGeminiViolet= vec3(0.480, 0.140, 0.960); // #7A24F5
-    vec3 cGeminiRed   = vec3(0.950, 0.200, 0.300); // #F2334D
-    vec3 cGeminiGold  = vec3(1.000, 0.720, 0.120); // #FFB81F
-    vec3 cGeminiTeal  = vec3(0.050, 0.850, 0.680); // #0DD9AD
+    // Deep, dark, saturated Gemini jewel palette (NO silver/grey washout)
+    vec3 cPitchBlack   = vec3(0.005, 0.004, 0.015);
+    vec3 cGeminiBlue   = vec3(0.060, 0.260, 0.920);
+    vec3 cGeminiViolet = vec3(0.320, 0.060, 0.780);
+    vec3 cGeminiRed    = vec3(0.780, 0.090, 0.220);
+    vec3 cGeminiGold   = vec3(0.850, 0.480, 0.040);
+    vec3 cGeminiTeal   = vec3(0.020, 0.560, 0.480);
 
-    // Flowing iridescent phase across normal + position + time
-    float t = uTime * 0.55;
-    float phase = atan(N.y, N.x) + vLocalPos.z * 1.1 + t;
+    // Phase shifts smoothly with voice pitch & movement
+    float t = uPhase * 0.48;
+    float phase = atan(N.y, N.x) + vLocalPos.z * 1.15 + t;
 
-    // Smooth 4-quadrant Gemini color blend driven by surface normal + jelly motion
-    float wBlue   = pow(0.5 + 0.5 * cos(phase), 1.6);
-    float wRed    = pow(0.5 + 0.5 * cos(phase - 1.5708), 1.6);
-    float wGold   = pow(0.5 + 0.5 * cos(phase - 3.1416), 1.6);
-    float wTeal   = pow(0.5 + 0.5 * cos(phase - 4.7124), 1.6);
+    float wBlue = pow(0.5 + 0.5 * cos(phase), 1.8);
+    float wRed  = pow(0.5 + 0.5 * cos(phase - 1.5708), 1.8);
+    float wGold = pow(0.5 + 0.5 * cos(phase - 3.1416), 1.8);
+    float wTeal = pow(0.5 + 0.5 * cos(phase - 4.7124), 1.8);
 
     vec3 geminiColor =
-      cGeminiBlue   * wBlue +
-      cGeminiRed    * wRed  +
-      cGeminiGold   * wGold +
-      cGeminiTeal   * wTeal;
+      cGeminiBlue * wBlue +
+      cGeminiRed  * wRed  +
+      cGeminiGold * wGold +
+      cGeminiTeal * wTeal;
 
-    // Normalize & blend with deep Gemini Violet for cohesive richness
     float wSum = max(wBlue + wRed + wGold + wTeal, 0.001);
-    geminiColor = mix(geminiColor / wSum, cGeminiViolet, 0.28 + 0.18 * sin(t + N.y * 2.0));
+    geminiColor = mix(geminiColor / wSum, cGeminiViolet, 0.32 + 0.16 * sin(t + N.y * 2.0));
 
-    // Deep pitch-black / obsidian valleys -> luminous Gemini jelly on ridges
-    vec3 base = mix(cPitchBlack, geminiColor * 0.88, 0.18 + 0.82 * ridge);
+    // Pitch-black obsidian valleys -> deep glowing Gemini jelly on ridges
+    vec3 base = mix(cPitchBlack, geminiColor * 0.78, 0.10 + 0.85 * ridge);
 
-    // Jelly subsurface glow / flash pulse
-    float flash = 0.88 + 0.22 * sin(uTime * 2.2 + vDisp * 6.0);
-    if (uState > 3.5 && uState < 4.5) {
-      flash += min(uAudio, 1.0) * 0.65;
-    } else if (uState > 1.5 && uState < 2.5) {
-      flash += 0.15 * sin(uTime * 3.2);
-    }
+    // Subtle music-visualizer energy glow (no harsh flashing)
+    float voiceEnergy = clamp(uBass * 0.45 + uMid * 0.45 + uTreble * 0.30, 0.0, 1.0);
+    float glow = 0.85 + voiceEnergy * 0.45;
 
-    // Key lights for glossy wet-jelly highlights (tinted, not grey)
-    vec3 L1 = normalize(vec3(-0.5, 0.7, 0.8));
+    // Dark moody lighting + crisp wet-jelly glossy shine (NO broad silver wash)
+    vec3 L1 = normalize(vec3(-0.55, 0.72, 0.75));
     vec3 H1 = normalize(L1 + V);
     float diff1 = max(dot(N, L1), 0.0);
-    float spec1 = pow(max(dot(N, H1), 0.0), 64.0);
+    float spec1 = pow(max(dot(N, H1), 0.0), 110.0);   // tight, sharp wet shine
+    float rimSpec = pow(max(dot(N, H1), 0.0), 32.0);
 
-    vec3 L2 = normalize(vec3(0.6, -0.5, 0.5));
+    vec3 L2 = normalize(vec3(0.65, -0.50, 0.45));
     vec3 H2 = normalize(L2 + V);
-    float spec2 = pow(max(dot(N, H2), 0.0), 40.0);
+    float spec2 = pow(max(dot(N, H2), 0.0), 72.0);
 
-    vec3 color = base * (0.45 + 0.75 * diff1) * flash;
+    vec3 color = base * (0.22 + 0.72 * diff1) * glow;
 
-    // Sharp wet-jelly specular gleams (tinted with Gemini hues + crisp white core)
-    color += mix(geminiColor, vec3(1.0), 0.55) * spec1 * 0.75;
-    color += mix(cGeminiTeal, cGeminiBlue, 0.5) * spec2 * 0.42;
+    // Tinted jewel specular + pinpoint glossy gleam (keeps dark colors rich & shining)
+    color += geminiColor * rimSpec * 0.32;
+    color += mix(geminiColor, vec3(1.0), 0.65) * spec1 * 0.95;
+    color += mix(cGeminiTeal, cGeminiViolet, 0.5) * spec2 * 0.48;
 
-    // Bright iridescent Fresnel rim
-    color += geminiColor * fresnel * (0.85 + 0.35 * ridge);
+    // Iridescent Fresnel rim glow
+    color += geminiColor * fresnel * (0.72 + voiceEnergy * 0.55);
 
-    // Disconnected state: dark obsidian with faint violet rim
     if (uState < 0.5) {
-      color = mix(cPitchBlack, vec3(0.18, 0.12, 0.35), fresnel * 0.65) + vec3(0.25) * spec1 * 0.35;
+      color = mix(cPitchBlack, vec3(0.12, 0.08, 0.28), fresnel * 0.65) + vec3(0.3) * spec1 * 0.4;
     }
 
-    // Preserve saturation with soft highlight roll-off (no grey washout)
-    color = color / (color + vec3(0.45));
-    color = pow(max(color, 0.0), vec3(0.92));
+    // Contrast-preserving roll-off so dark colors stay deep & saturated
+    color = color / (color + vec3(0.38));
+    color = pow(max(color, 0.0), vec3(1.08));
 
     gl_FragColor = vec4(color, 0.98);
   }
@@ -216,10 +206,22 @@ export class VoiceBlob {
   constructor(containerElement) {
     this.container = containerElement;
     this.state = "idle";
-    this.audioLevel = 0.0;
+    this.analyser = null;
+    this.freqData = null;
+    this.bass = 0.0;
+    this.mid = 0.0;
+    this.treble = 0.0;
+    this.wavePhase = 0.0;
     this.animationId = null;
 
     this._init();
+  }
+
+  setAnalyser(analyserNode) {
+    this.analyser = analyserNode;
+    if (analyserNode && !this.freqData) {
+      this.freqData = new Uint8Array(analyserNode.frequencyBinCount);
+    }
   }
 
   _init() {
@@ -245,9 +247,11 @@ export class VoiceBlob {
       this.geometry = new THREE.SphereGeometry(1.22, 128, 128);
 
       this.uniforms = {
-        uTime: { value: 0.0 },
+        uPhase: { value: 0.0 },
         uState: { value: 1.0 },
-        uAudio: { value: 0.0 },
+        uBass: { value: 0.0 },
+        uMid: { value: 0.0 },
+        uTreble: { value: 0.0 },
       };
 
       this.material = new THREE.ShaderMaterial({
@@ -282,26 +286,63 @@ export class VoiceBlob {
     this._ro.observe(this.container);
   }
 
+  _sampleAudioBands() {
+    let targetBass = 0.0;
+    let targetMid = 0.0;
+    let targetTreble = 0.0;
+
+    if (this.analyser && this.freqData && this.state === "speaking") {
+      this.analyser.getByteFrequencyData(this.freqData);
+      const len = this.freqData.length; // 128 bins at fftSize=256 (0..12kHz)
+      // Bass: bins 1..6 (~90-550Hz), Mid: bins 7..28 (~650-2.6kHz), Treble: bins 29..70 (~2.7-6.5kHz)
+      let bSum = 0, mSum = 0, tSum = 0;
+      for (let i = 1; i <= 6 && i < len; i++) bSum += this.freqData[i];
+      for (let i = 7; i <= 28 && i < len; i++) mSum += this.freqData[i];
+      for (let i = 29; i <= 70 && i < len; i++) tSum += this.freqData[i];
+
+      targetBass = Math.min((bSum / (6 * 255)) * 1.6, 1.0);
+      targetMid = Math.min((mSum / (22 * 255)) * 1.9, 1.0);
+      targetTreble = Math.min((tSum / (42 * 255)) * 2.4, 1.0);
+    }
+
+    // Smooth exponential interpolation (silky 60fps, zero jitter)
+    const smooth = 0.14;
+    this.bass += (targetBass - this.bass) * smooth;
+    this.mid += (targetMid - this.mid) * smooth;
+    this.treble += (targetTreble - this.treble) * smooth;
+  }
+
   _animate() {
     this.animationId = requestAnimationFrame(() => this._animate());
 
-    const delta = this.clock.getDelta();
-    const elapsed = this.clock.getElapsedTime();
+    const delta = Math.min(this.clock.getDelta(), 0.05);
+    this._sampleAudioBands();
+
+    // Accumulate phase smoothly — speed responds to state and vocal energy without reversing/jittering
+    const baseSpeed =
+      this.state === "disconnected" ? 0.14 :
+      this.state === "idle" ? 0.36 :
+      this.state === "listening" ? 0.56 :
+      this.state === "processing" ? 0.90 :
+      this.state === "speaking" ? (0.62 + this.mid * 0.75 + this.treble * 0.45) :
+      0.75;
+
+    this.wavePhase += delta * baseSpeed;
 
     if (this.uniforms) {
-      this.uniforms.uTime.value = elapsed;
-      this.uniforms.uAudio.value = this.audioLevel;
+      this.uniforms.uPhase.value = this.wavePhase;
+      this.uniforms.uBass.value = this.bass;
+      this.uniforms.uMid.value = this.mid;
+      this.uniforms.uTreble.value = this.treble;
     }
 
     if (this.mesh) {
-      const stateVal = this.uniforms?.uState.value ?? 1.0;
-      const rotY = stateVal > 2.5 ? 0.42 : 0.18;
-      const rotX = stateVal > 3.5 ? 0.18 : 0.07;
+      const rotY = this.state === "speaking" ? (0.22 + this.bass * 0.25) : 0.16;
+      const rotX = this.state === "speaking" ? (0.09 + this.treble * 0.12) : 0.06;
       this.mesh.rotation.y += delta * rotY;
       this.mesh.rotation.x += delta * rotX;
     }
 
-    this.audioLevel *= 0.88;
     this.renderer?.render(this.scene, this.camera);
   }
 
@@ -320,10 +361,7 @@ export class VoiceBlob {
     }
   }
 
-  setAudioLevel(level) {
-    this.audioLevel = this.audioLevel * 0.3 + Math.min(Math.max(level, 0), 1) * 0.7;
-  }
-
+  setAudioLevel() {}
   setIntensity() {}
 
   _init2D() {
@@ -340,12 +378,12 @@ export class VoiceBlob {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const cx = canvas.width / 2;
       const cy = canvas.height / 2;
-      const r = 64 + (this.state === "speaking" ? this.audioLevel * 28 : Math.sin(t) * 6);
+      const r = 64 + (this.state === "speaking" ? this.mid * 24 : Math.sin(t) * 6);
 
       const grad = ctx.createRadialGradient(cx - 18, cy - 18, 10, cx, cy, r + 24);
-      grad.addColorStop(0, "rgba(66, 133, 244, 0.9)");
-      grad.addColorStop(0.45, "rgba(124, 58, 237, 0.85)");
-      grad.addColorStop(0.8, "rgba(234, 67, 53, 0.7)");
+      grad.addColorStop(0, "rgba(36, 112, 255, 0.9)");
+      grad.addColorStop(0.5, "rgba(122, 36, 245, 0.85)");
+      grad.addColorStop(0.85, "rgba(242, 51, 77, 0.7)");
       grad.addColorStop(1, "transparent");
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
