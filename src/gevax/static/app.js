@@ -1073,18 +1073,50 @@ window.addEventListener("gevax:tasks-updated", () => {
 });
 
 // Workflow Generation (text, voice transcript, and follow-up refine)
+let workflowTurns = [];
+let workflowVoiceSessionId = null;
+let workflowDraftId = null;
+let workflowDraftRevision = null;
+
 async function generateWorkflowDraft({ mode = "generate", fromVoice = false } = {}) {
   const text = workflowInput?.value?.trim() || "";
   if (!fromVoice && !text) {
-    if (workflowStatus) workflowStatus.textContent = "Enter a workflow request first.";
+    if (workflowStatus) {
+      workflowStatus.textContent = mode === "refine"
+        ? "Enter your answer or follow-up details first."
+        : "Enter a workflow request first.";
+    }
     return;
   }
+  if (fromVoice && !sessionId) {
+    if (workflowStatus) workflowStatus.textContent = "Start a voice session first, then click Use latest voice conversation.";
+    return;
+  }
+
+  if (mode === "refine") {
+    workflowTurns.push({ role: "user", text });
+  } else if (fromVoice) {
+    workflowVoiceSessionId = sessionId;
+    workflowDraftId = null;
+    workflowDraftRevision = null;
+    workflowTurns = text ? [{ role: "user", text }] : [];
+  } else {
+    workflowVoiceSessionId = null;
+    workflowDraftId = null;
+    workflowDraftRevision = null;
+    workflowTurns = [{ role: "user", text }];
+  }
+
   if (workflowStatus) workflowStatus.textContent = "Analyzing intent and generating DAG…";
   if (workflowQuestion) workflowQuestion.textContent = "";
   try {
-    const body = fromVoice
-      ? { schema_version: "v1", voice_session_id: sessionId, source_text: text || undefined }
-      : { schema_version: "v1", source_text: text };
+    const body = { schema_version: "v1" };
+    if (workflowVoiceSessionId) body.voice_session_id = workflowVoiceSessionId;
+    if (workflowTurns.length) body.turns = workflowTurns;
+    if (workflowDraftId && mode === "refine") {
+      body.workflow_id = workflowDraftId;
+      body.expected_revision = workflowDraftRevision;
+    }
     const res = await fetch("/v1/workflows/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1093,12 +1125,16 @@ async function generateWorkflowDraft({ mode = "generate", fromVoice = false } = 
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Generation failed.");
 
-    if (data.clarifying_question) {
-      if (workflowStatus) workflowStatus.textContent = "Clarification needed";
-      if (workflowQuestion) workflowQuestion.textContent = data.clarifying_question;
+    const question = data.clarification_question || data.clarifying_question;
+    if (question) {
+      if (workflowStatus) workflowStatus.textContent = "Clarification needed — type your answer above and click Refine with follow-up.";
+      if (workflowQuestion) workflowQuestion.textContent = question;
+      workflowTurns.push({ role: "assistant", text: question });
       if (workflowRefineButton) workflowRefineButton.disabled = false;
+      if (workflowInput) workflowInput.value = "";
     } else {
       if (workflowStatus) workflowStatus.textContent = data.workflow ? "Draft generated & validated" : "Draft response ready";
+      if (workflowRefineButton) workflowRefineButton.disabled = !data.workflow;
     }
 
     if (workflowKnowledgeStatus && Array.isArray(data.knowledge_sources)) {
@@ -1109,6 +1145,8 @@ async function generateWorkflowDraft({ mode = "generate", fromVoice = false } = 
     }
 
     if (data.workflow) {
+      workflowDraftId = data.workflow.id || null;
+      workflowDraftRevision = data.workflow.revision ?? null;
       if (workflowCanvas) workflowCanvas.setDefinition(data.workflow);
       if (workflowResult) {
         workflowResult.textContent = JSON.stringify(sanitizeValue(data.workflow), null, 2);
