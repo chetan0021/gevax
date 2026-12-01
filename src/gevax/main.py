@@ -1922,3 +1922,96 @@ def tasks(
         TaskOut(id=row.id, title=row.title, description=row.description)
         for row in list_tasks(session, principal.workspace_id)
     ]
+
+
+def _require_local_eval_mode(request: Request) -> None:
+    if request.app.state.settings.environment == "production":
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+@app.get("/v1/evaluation/overview", tags=["evaluation"])
+def evaluation_overview(request: Request, _: Principal = Depends(current_principal)):
+    _require_local_eval_mode(request)
+    from gevax.evaluation_lab import list_milestone_runs, load_dataset, load_voice_telemetry
+
+    dataset = load_dataset()
+    runs = list_milestone_runs()
+    return {
+        "dataset_version": dataset["dataset_version"],
+        "dataset_case_count": len(dataset["cases"]),
+        "dataset_cases": dataset["cases"],
+        "voice_telemetry_count": len(load_voice_telemetry()),
+        "latest_run": runs[0] if runs else None,
+        "runs": [
+            {
+                "run_id": r["run_id"],
+                "tested_at": r["tested_at"],
+                "git_commit": r["git_commit"],
+                "dataset_version": r["dataset_version"],
+                "ps1_pct": r["scorecards"]["ps1"]["average_measured_pct"],
+                "ps2_pct": r["scorecards"]["ps2"]["average_measured_pct"],
+                "ps3_pct": r["scorecards"]["ps3"]["average_measured_pct"],
+                "failures": len(r.get("failures") or []),
+                "skipped": len(r.get("skipped") or []),
+                "regression_status": (r.get("regression_comparison") or {}).get("status"),
+            }
+            for r in runs
+        ],
+    }
+
+
+@app.post("/v1/evaluation/run", tags=["evaluation"])
+def evaluation_run(
+    request: Request,
+    _: Principal = Depends(current_principal),
+):
+    _require_local_eval_mode(request)
+    from gevax.evaluation_lab import run_evaluation_milestone
+
+    return run_evaluation_milestone(request.app.state.settings)
+
+
+@app.get("/v1/evaluation/runs", tags=["evaluation"])
+def evaluation_runs(request: Request, _: Principal = Depends(current_principal)):
+    _require_local_eval_mode(request)
+    from gevax.evaluation_lab import list_milestone_runs
+
+    return list_milestone_runs()
+
+
+@app.get("/v1/evaluation/runs/{run_id}", tags=["evaluation"])
+def evaluation_run_detail(run_id: str, request: Request, _: Principal = Depends(current_principal)):
+    _require_local_eval_mode(request)
+    from gevax.evaluation_lab import get_milestone_run
+
+    run = get_milestone_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Evaluation run not found")
+    return run
+
+
+@app.post("/v1/evaluation/voice-telemetry", status_code=201, tags=["evaluation"])
+def evaluation_voice_telemetry(
+    data: dict,
+    request: Request,
+    _: Principal = Depends(current_principal),
+):
+    _require_local_eval_mode(request)
+    from gevax.evaluation_lab import record_voice_telemetry
+
+    return record_voice_telemetry(data)
+
+
+@app.get("/v1/evaluation/export", tags=["evaluation"])
+def evaluation_export(
+    request: Request,
+    run_id: str | None = None,
+    _: Principal = Depends(current_principal),
+):
+    _require_local_eval_mode(request)
+    from fastapi.responses import PlainTextResponse
+    from gevax.evaluation_lab import export_evidence_markdown, get_milestone_run
+
+    run = get_milestone_run(run_id) if run_id else None
+    md = export_evidence_markdown(run)
+    return PlainTextResponse(content=md, media_type="text/markdown; charset=utf-8")
