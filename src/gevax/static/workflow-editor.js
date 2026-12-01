@@ -303,6 +303,7 @@ function renderWorkflowMap(definition = workflow) {
   $("#workflow-map-summary").textContent = nodes.length
     ? `${nodes.length} workflow nodes: ${nodes.map((node, index) => `${index + 1}, ${node.key || "unnamed"}, ${node.kind}`).join("; ")}. ${connections.length} explicit connections.`
     : "This workflow has no nodes yet.";
+  window.dispatchEvent(new CustomEvent("gevax:workflow-updated", { detail: { definition } }));
 }
 
 function renderNodes() {
@@ -653,6 +654,7 @@ async function runApproved() {
         : `Execution ${execution.status}: ${execution.error_summary || "A step failed; see the execution record."}`;
     status(resultMessage, execution.status !== "succeeded");
     await refreshHistory();
+    window.dispatchEvent(new CustomEvent("gevax:execution-updated", { detail: { execution, definition: workflow } }));
     window.dispatchEvent(new Event("gevax:tasks-updated"));
   } catch (error) { status(error.message, true); }
 }

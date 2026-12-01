@@ -1,26 +1,37 @@
 /**
  * GEVAX Interactive Visual Workflow Graph & DAG Canvas
- * Renders executable DAG workflows with authentic application badges, animated pulse edges, and live execution tracing.
+ * Renders genuine workflow definitions and real execution step records.
  */
 
 import { getLogo } from "/assets/logos.js";
+
+function providerFromKind(kind) {
+  const value = String(kind || "").toLowerCase();
+  if (value.startsWith("slack")) return "slack";
+  if (value.startsWith("discord")) return "discord";
+  if (value.startsWith("telegram")) return "telegram";
+  if (value.startsWith("github")) return "github";
+  if (value.startsWith("google.sheets")) return "google.sheets";
+  if (value.startsWith("notion")) return "notion";
+  if (value.startsWith("workspace")) return "gevax.workspace";
+  return "gevax";
+}
 
 export class WorkflowCanvas {
   constructor(containerElement, options = {}) {
     this.container = containerElement;
     this.options = options;
     this.definition = null;
-    this.activeStepKey = null;
-    this.stepResults = {};
+    this.execution = null;
+    this.selectedKey = null;
     this.onNodeClick = options.onNodeClick || null;
+    this.render();
   }
 
-  setDefinition(definition, executionState = null) {
-    this.definition = definition;
-    if (executionState) {
-      this.stepResults = executionState.stepResults || {};
-      this.activeStepKey = executionState.activeStepKey || null;
-    }
+  setDefinition(definition, execution = null) {
+    this.definition = definition || null;
+    this.execution = execution || null;
+    this.selectedKey = null;
     this.render();
   }
 
@@ -28,44 +39,45 @@ export class WorkflowCanvas {
     if (!this.container) return;
     this.container.innerHTML = "";
 
-    if (!this.definition || !this.definition.nodes || !this.definition.nodes.length) {
+    const nodes = Array.isArray(this.definition?.nodes) ? this.definition.nodes : [];
+    const connections = Array.isArray(this.definition?.connections) ? this.definition.connections : [];
+
+    if (!nodes.length) {
       this.container.innerHTML = `
         <div class="canvas-empty-state">
-          <p class="hint">No workflow nodes to display. Generate a draft or add an action node.</p>
+          <p><strong>No workflow loaded</strong></p>
+          <p class="hint">Describe a workflow above and click <em>Generate Draft</em>, use your latest voice conversation, or click <em>New Workflow</em> to build one.</p>
         </div>
       `;
       return;
     }
 
-    const nodes = this.definition.nodes;
-    const connections = this.definition.connections || [];
+    const stepMap = new Map();
+    if (Array.isArray(this.execution?.steps)) {
+      for (const step of this.execution.steps) {
+        stepMap.set(step.node_key, step);
+      }
+    }
 
-    // Layout calculation: DAG layer assignment
     const layers = this.computeLayers(nodes, connections);
-
     const canvasWrapper = document.createElement("div");
     canvasWrapper.className = "dag-canvas-wrapper";
 
-    // SVG layer for connections
     const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svgEl.setAttribute("class", "dag-svg-layer");
     canvasWrapper.appendChild(svgEl);
 
-    // HTML layer for interactive nodes
     const nodesLayer = document.createElement("div");
     nodesLayer.className = "dag-nodes-layer";
     canvasWrapper.appendChild(nodesLayer);
 
     this.container.appendChild(canvasWrapper);
 
-    // Render nodes in grid columns
-    const nodeElements = new Map();
     const nodeCoords = new Map();
-
-    const colWidth = 240;
-    const rowHeight = 120;
-    const startX = 40;
-    const startY = 40;
+    const colWidth = 250;
+    const rowHeight = 132;
+    const startX = 28;
+    const startY = 28;
 
     let maxX = 0;
     let maxY = 0;
@@ -74,26 +86,32 @@ export class WorkflowCanvas {
       layerNodes.forEach((node, rowIdx) => {
         const x = startX + colIdx * colWidth;
         const y = startY + rowIdx * rowHeight;
-        nodeCoords.set(node.key, { x: x + 90, y: y + 36, left: x, top: y });
+        nodeCoords.set(node.key, { left: x, top: y });
 
         if (x + colWidth > maxX) maxX = x + colWidth;
         if (y + rowHeight > maxY) maxY = y + rowHeight;
 
-        const nodeEl = this.createNodeElement(node, x, y);
+        const step = stepMap.get(node.key) || null;
+        const nodeEl = this.createNodeElement(node, step, x, y);
         nodesLayer.appendChild(nodeEl);
-        nodeElements.set(node.key, nodeEl);
       });
     });
 
-    svgEl.setAttribute("width", `${Math.max(maxX + 60, this.container.clientWidth || 600)}`);
-    svgEl.setAttribute("height", `${Math.max(maxY + 60, 320)}`);
+    const width = Math.max(maxX + 40, this.container.clientWidth || 640);
+    const height = Math.max(maxY + 40, 300);
+    svgEl.setAttribute("width", `${width}`);
+    svgEl.setAttribute("height", `${height}`);
+    canvasWrapper.style.minWidth = `${width}px`;
+    canvasWrapper.style.minHeight = `${height}px`;
 
-    // Render connecting edges
     connections.forEach((conn, idx) => {
-      const from = nodeCoords.get(conn.from_node);
-      const to = nodeCoords.get(conn.to_node);
+      const fromKey = conn.source || conn.from_node;
+      const toKey = conn.target || conn.to_node;
+      const from = nodeCoords.get(fromKey);
+      const to = nodeCoords.get(toKey);
       if (from && to) {
-        this.renderEdge(svgEl, from, to, idx, conn);
+        const isActive = this.execution?.status === "running";
+        this.renderEdge(svgEl, from, to, idx, conn, isActive);
       }
     });
   }
@@ -108,56 +126,58 @@ export class WorkflowCanvas {
     });
 
     connections.forEach((c) => {
-      if (adj.has(c.from_node) && inDegree.has(c.to_node)) {
-        adj.get(c.from_node).push(c.to_node);
-        inDegree.set(c.to_node, inDegree.get(c.to_node) + 1);
+      const fromKey = c.source || c.from_node;
+      const toKey = c.target || c.to_node;
+      if (adj.has(fromKey) && inDegree.has(toKey)) {
+        adj.get(fromKey).push(toKey);
+        inDegree.set(toKey, inDegree.get(toKey) + 1);
       }
     });
 
     const layers = [];
     let currentLayer = nodes.filter((n) => inDegree.get(n.key) === 0);
-
     const visited = new Set();
+
     while (currentLayer.length > 0) {
       layers.push(currentLayer);
       currentLayer.forEach((n) => visited.add(n.key));
-
       const nextLayer = [];
       currentLayer.forEach((n) => {
         (adj.get(n.key) || []).forEach((targetKey) => {
           if (!visited.has(targetKey)) {
             const targetNode = nodes.find((node) => node.key === targetKey);
-            if (targetNode && !nextLayer.includes(targetNode)) {
-              nextLayer.push(targetNode);
-            }
+            if (targetNode && !nextLayer.includes(targetNode)) nextLayer.push(targetNode);
           }
         });
       });
       currentLayer = nextLayer;
     }
 
-    // Include any unconnected nodes in final layer
     const remaining = nodes.filter((n) => !visited.has(n.key));
     if (remaining.length > 0) layers.push(remaining);
-
     return layers;
   }
 
-  createNodeElement(node, x, y) {
+  createNodeElement(node, step, x, y) {
     const el = document.createElement("div");
     el.className = "dag-node";
+    if (this.selectedKey === node.key) el.classList.add("selected");
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     el.dataset.nodeKey = node.key;
 
-    const result = this.stepResults[node.key];
-    const isRunning = this.activeStepKey === node.key;
+    const status = step?.status || null;
+    if (status) el.classList.add(`node-${status}`);
 
-    if (isRunning) el.classList.add("node-running");
-    if (result && result.status === "succeeded") el.classList.add("node-succeeded");
-    if (result && result.status === "failed") el.classList.add("node-failed");
-
-    const iconHtml = getLogo(node.kind, 22);
+    const provider = providerFromKind(node.kind);
+    const iconHtml = getLogo(provider, 20);
+    const summary =
+      node.config?.title ||
+      node.config?.message ||
+      node.config?.text ||
+      node.config?.expression ||
+      node.description ||
+      "Configured action";
 
     el.innerHTML = `
       <div class="dag-node-header">
@@ -168,44 +188,58 @@ export class WorkflowCanvas {
         </div>
       </div>
       <div class="dag-node-body">
-        <span class="dag-node-desc">${this.escapeHtml(node.description || node.title || "Executable action")}</span>
+        <span class="dag-node-desc">${this.escapeHtml(String(summary).slice(0, 72))}</span>
       </div>
-      ${result ? `<div class="dag-node-status"><span class="badge ${result.status}">${result.status} (${result.duration_ms || 0}ms)</span></div>` : ""}
+      ${
+        status
+          ? `<div class="dag-node-status"><span class="badge ${this.escapeHtml(status)}">${this.escapeHtml(status)}</span></div>`
+          : `<div class="dag-node-status"><span class="badge not_configured">unexecuted</span></div>`
+      }
     `;
 
     el.addEventListener("click", () => {
-      if (this.onNodeClick) this.onNodeClick(node, result);
+      this.selectedKey = node.key;
+      this.container.querySelectorAll(".dag-node").forEach((n) => n.classList.remove("selected"));
+      el.classList.add("selected");
+      if (this.onNodeClick) this.onNodeClick(node, step, provider);
     });
 
     return el;
   }
 
-  renderEdge(svg, from, to, idx, conn) {
-    const dx = to.left - (from.left + 180);
-    const cp1x = from.left + 180 + dx * 0.5;
-    const cp1y = from.top + 36;
-    const cp2x = from.left + 180 + dx * 0.5;
-    const cp2y = to.top + 36;
-
-    const pathData = `M ${from.left + 180} ${from.top + 36} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${to.left} ${to.top + 36}`;
+  renderEdge(svg, from, to, idx, conn, animate) {
+    const x1 = from.left + 206;
+    const y1 = from.top + 46;
+    const x2 = to.left;
+    const y2 = to.top + 46;
+    const dx = Math.max(40, (x2 - x1) * 0.5);
+    const pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", pathData);
     path.setAttribute("class", "dag-edge");
     svg.appendChild(path);
 
-    // Pulse animation particle on edge
-    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    circle.setAttribute("r", "3");
-    circle.setAttribute("class", "dag-edge-particle");
-    circle.innerHTML = `
-      <animateMotion dur="${2.5 + (idx % 3) * 0.5}s" repeatCount="indefinite" path="${pathData}" />
-    `;
-    svg.appendChild(circle);
+    if (conn.when) {
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", `${(x1 + x2) / 2}`);
+      label.setAttribute("y", `${(y1 + y2) / 2 - 6}`);
+      label.setAttribute("class", "dag-edge-label");
+      label.textContent = conn.when;
+      svg.appendChild(label);
+    }
+
+    if (animate) {
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("r", "3");
+      circle.setAttribute("class", "dag-edge-particle");
+      circle.innerHTML = `<animateMotion dur="${2.2 + (idx % 3) * 0.4}s" repeatCount="indefinite" path="${pathData}" />`;
+      svg.appendChild(circle);
+    }
   }
 
   escapeHtml(str) {
-    return String(str || "")
+    return String(str ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")

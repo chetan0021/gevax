@@ -290,6 +290,7 @@ def list_workspaces(
 def plan_workspace(
     data: dict,
     principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
 ):
     request_text = (data.get("request") or data.get("prompt") or "").strip()
     if not request_text:
@@ -301,28 +302,70 @@ def plan_workspace(
         clean_name = "New Enterprise Workspace"
     workspace_name = " ".join(word.capitalize() for word in clean_name.split()[:5])
 
+    # Truthfully determine usable vs unavailable capabilities from real integration state
+    connections = integration_connections(principal, session)
+    conn_by_key = {c.provider_key: c for c in connections}
+
+    selected_capabilities = [
+        {
+            "key": "workspace.task.create",
+            "display_name": "Workspace Task Automation",
+            "provider": "gevax.workspace",
+            "status": "available",
+        },
+        {
+            "key": "knowledge.retrieval",
+            "display_name": "Workspace Knowledge Base",
+            "provider": "gevax.knowledge",
+            "status": "available",
+        },
+    ]
+    unavailable_capabilities = []
+
+    for entry in DEFAULT_REGISTRY.catalog_manifests():
+        pkey = entry.provider_key
+        if pkey == "gevax.workspace":
+            continue
+        conn = conn_by_key.get(pkey)
+        conn_status = conn.status if conn else ("not_configured" if entry.implemented else "catalogue_only")
+        if entry.implemented and conn_status in {"configured", "connected"}:
+            for cap in entry.capabilities:
+                selected_capabilities.append({
+                    "key": cap.key,
+                    "display_name": cap.display_name,
+                    "provider": pkey,
+                    "status": conn_status,
+                })
+        elif entry.implemented:
+            unavailable_capabilities.append({
+                "provider": pkey,
+                "display_name": entry.display_name,
+                "status": conn_status,
+                "reason": "Credentials not configured or connection disabled.",
+            })
+        else:
+            unavailable_capabilities.append({
+                "provider": pkey,
+                "display_name": entry.display_name,
+                "status": "catalogue_only",
+                "reason": "Catalogue entry only; backend adapter not implemented.",
+            })
+
     return {
         "workspace_name": workspace_name,
         "stated_purpose": f"Dedicated workspace established for {request_text.lower()}",
         "identified_requirements": [
-            "Tenant data isolation and role boundaries",
-            "Audit event stream and retention policy",
-            "Operational action capability dispatch (Tasks, Integrations)",
-            "Grounded vector knowledge base indexing",
+            "Tenant data isolation and workspace boundaries",
+            "Audit event stream and approval enforcement",
+            "Operational task dispatch and knowledge indexing",
         ],
-        "selected_capabilities": [
-            {"key": "workspace.task.create", "display_name": "Task Automation", "provider": "workspace"},
-            {"key": "slack.message.send", "display_name": "Slack Dispatch", "provider": "slack"},
-            {"key": "knowledge.retrieval", "display_name": "Grounded Document RAG", "provider": "internal"},
-        ],
+        "selected_capabilities": selected_capabilities,
+        "unavailable_capabilities": unavailable_capabilities,
         "stages": [
-            {"id": "understand_reqs", "label": "Understand Requirements", "icon": "sparkles", "status": "pending"},
-            {"id": "identify_structure", "label": "Identify Workspace Structure", "icon": "folder", "status": "pending"},
-            {"id": "select_caps", "label": "Select Available Capabilities", "icon": "bolt", "status": "pending"},
-            {"id": "prepare_ws", "label": "Prepare Workspace", "icon": "shield", "status": "pending"},
-            {"id": "create_ws", "label": "Create Workspace", "icon": "database", "status": "pending"},
-            {"id": "verify_db", "label": "Verify Database Persistence", "icon": "check-circle", "status": "pending"},
-            {"id": "ready", "label": "Workspace Ready", "icon": "rocket", "status": "pending"},
+            {"id": "prepare_plan", "label": "Plan & Capability Check", "status": "completed"},
+            {"id": "create_ws", "label": "Create Workspace in Database", "status": "pending"},
+            {"id": "verify_db", "label": "Verify Database Persistence", "status": "pending"},
+            {"id": "ready", "label": "Workspace Ready", "status": "pending"},
         ],
     }
 
@@ -1217,6 +1260,61 @@ def workflow_executions(
             )
         )
     return result
+
+
+@app.get("/v1/executions", tags=["executions"])
+def list_workspace_executions(
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    """Return recent workflow executions for the active workspace."""
+    rows = session.scalars(
+        select(Execution)
+        .where(Execution.workspace_id == principal.workspace_id)
+        .order_by(Execution.created_at.desc())
+        .limit(50)
+    ).all()
+    wf_names = {
+        wf.id: wf.name
+        for wf in session.scalars(
+            select(Workflow).where(Workflow.workspace_id == principal.workspace_id)
+        ).all()
+    }
+    output = []
+    for execution in rows:
+        steps = session.scalars(
+            select(ExecutionStep)
+            .where(
+                ExecutionStep.execution_id == execution.id,
+                ExecutionStep.workspace_id == principal.workspace_id,
+            )
+            .order_by(ExecutionStep.sequence)
+        ).all()
+        output.append({
+            "id": execution.id,
+            "workflow_id": execution.workflow_id,
+            "workflow_name": wf_names.get(execution.workflow_id, "Workflow"),
+            "workflow_version_id": execution.workflow_version_id,
+            "approval_id": execution.approval_id,
+            "status": execution.status,
+            "started_at": execution.started_at.isoformat() if execution.started_at else None,
+            "finished_at": execution.finished_at.isoformat() if execution.finished_at else None,
+            "error_summary": execution.error_summary,
+            "steps": [
+                {
+                    "id": step.id,
+                    "node_key": step.node_key,
+                    "sequence": step.sequence,
+                    "status": step.status,
+                    "started_at": step.started_at.isoformat() if step.started_at else None,
+                    "finished_at": step.finished_at.isoformat() if step.finished_at else None,
+                    "output": step.output_json,
+                    "error": step.error_text,
+                }
+                for step in steps
+            ],
+        })
+    return output
 
 
 @app.get("/v1/tools", response_model=list[ToolOut], tags=["tools"])

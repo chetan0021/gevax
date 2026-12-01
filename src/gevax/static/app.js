@@ -56,6 +56,70 @@ let partialMessage = null;
 let workflowVoiceTranscriptAvailable = false;
 let voiceBlob = null;
 let workflowCanvas = null;
+let workspacePlanner = null;
+
+function showError(message) {
+  if (!errorLabel) return;
+  errorLabel.textContent = message || "";
+  errorLabel.hidden = !message;
+}
+
+function sanitizeValue(val) {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string") {
+    if (/hooks\.slack\.com|discord\.com\/api\/webhooks|xoxb-|ghp_|AIza/i.test(val)) return "[REDACTED]";
+    return val;
+  }
+  if (Array.isArray(val)) return val.map(sanitizeValue);
+  if (typeof val === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (/token|secret|password|webhook_url|api_key|credential/i.test(k)) out[k] = "[REDACTED]";
+      else out[k] = sanitizeValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+function renderNodeInspector(node, step, provider) {
+  const inspector = document.querySelector("#dag-node-inspector");
+  if (!inspector) return;
+  inspector.replaceChildren();
+  const header = element("div", "conversation-heading");
+  const titleWrap = element("div", "card-identity");
+  const logo = document.createElement("span");
+  logo.innerHTML = getLogo(provider || "gevax", 20);
+  titleWrap.append(logo, element("h4", "", node.key));
+  header.append(titleWrap);
+  header.append(element("span", `badge ${step?.status || "not_configured"}`, step?.status || "unexecuted"));
+  inspector.append(header);
+
+  const meta = element("p", "hint", `Kind: ${node.kind || "action"} · Provider: ${provider || "internal"}`);
+  meta.style.marginBottom = "10px";
+  inspector.append(meta);
+
+  const cfgLabel = element("div", "req-label", "Configured Inputs (Sanitized)");
+  inspector.append(cfgLabel);
+  const cfgPre = element("pre", "code-preview", JSON.stringify(sanitizeValue(node.config || {}), null, 2));
+  inspector.append(cfgPre);
+
+  if (step) {
+    const timing = [
+      step.started_at ? `Started: ${new Date(step.started_at).toLocaleString()}` : null,
+      step.finished_at ? `Finished: ${new Date(step.finished_at).toLocaleString()}` : null,
+    ].filter(Boolean).join(" · ");
+    if (timing) inspector.append(element("p", "hint", timing));
+    if (step.output) {
+      inspector.append(element("div", "req-label", "Execution Output"));
+      inspector.append(element("pre", "code-preview", JSON.stringify(sanitizeValue(step.output), null, 2)));
+    }
+    if (step.error) {
+      const errBox = element("p", "alert error", step.error);
+      inspector.append(errBox);
+    }
+  }
+}
 
 // Initialize Brand Logo
 if (brandLogoContainer) {
@@ -70,22 +134,22 @@ if (voiceBlobMount) {
 // Initialize Visual Workflow DAG Canvas
 if (dagCanvasMount) {
   workflowCanvas = new WorkflowCanvas(dagCanvasMount, {
-    onNodeClick: (node, result) => {
-      console.log("Clicked node:", node, result);
+    onNodeClick: (node, step, provider) => {
+      renderNodeInspector(node, step, provider);
     },
   });
 }
 
 // Initialize Workspace Planner
 if (wsPlannerMount) {
-  new WorkspacePlanner({
+  workspacePlanner = new WorkspacePlanner({
     container: wsPlannerMount,
-    onWorkspaceCreated: async (ws) => {
-      await loadWorkspaces();
-      await refreshWorkspaceTasks();
-      await loadKnowledgeDocuments();
-      await loadIntegrationStatus();
+    onWorkspaceCreated: async () => {
+      await refreshAllWorkspaceViews();
       document.querySelector('.nav-link[data-view="dashboard"]')?.click();
+    },
+    onWorkspaceSwitched: async () => {
+      await refreshAllWorkspaceViews();
     },
   });
 }
@@ -175,7 +239,16 @@ async function renderMarketplaceCard(provider, connection) {
   card.dataset.providerKey = provider.provider_key;
   card.dataset.category = provider.category;
 
-  const status = connection?.status || (provider.implemented ? "not_configured" : "planned");
+  const rawStatus = connection?.status || (provider.implemented ? "not_configured" : "catalogue_only");
+  const isVerified = rawStatus === "connected" && Boolean(connection?.last_tested_at);
+  const badgeClass = isVerified ? "configured" : (rawStatus === "configured" ? "pending" : "not_configured");
+  const badgeLabel = !provider.implemented
+    ? "Catalogue only"
+    : isVerified
+      ? "Connection verified"
+      : rawStatus === "configured"
+        ? "Credentials configured"
+        : rawStatus.replaceAll("_", " ");
 
   const heading = element("div", "card-top");
   const identity = element("div", "card-identity");
@@ -190,10 +263,15 @@ async function renderMarketplaceCard(provider, connection) {
   identity.append(titleMeta);
 
   heading.append(identity);
-  heading.append(element("span", `badge ${status}`, status.replaceAll("_", " ")));
+  heading.append(element("span", `badge ${badgeClass}`, badgeLabel));
   card.append(heading);
 
   card.append(element("p", "card-desc", provider.description));
+
+  const metaParts = [];
+  if (provider.authentication_method) metaParts.push(`Auth: ${provider.authentication_method.replaceAll("_", " ")}`);
+  if (connection?.last_tested_at) metaParts.push(`Last tested: ${new Date(connection.last_tested_at).toLocaleString()}`);
+  if (metaParts.length) card.append(element("p", "hint", metaParts.join(" · ")));
 
   if (provider.capabilities.length) {
     const capabilityList = element("div", "capabilities-list");
@@ -212,7 +290,7 @@ async function renderMarketplaceCard(provider, connection) {
       "btn secondary", 
       provider.provider_key === "slack" 
         ? "Save Slack configuration" 
-        : (connection?.integration_id ? "Reconnect from .env" : "Connect from local .env")
+        : (connection?.integration_id ? "Reconnect from env" : "Connect from env")
     );
     connect.type = "button";
     connect.addEventListener("click", async () => {
@@ -232,7 +310,7 @@ async function renderMarketplaceCard(provider, connection) {
 
     const test = element("button", "btn secondary", provider.provider_key === "slack" ? "Send test message" : "Test connection");
     test.type = "button";
-    test.disabled = !connection?.integration_id || status === "disconnected";
+    test.disabled = !connection?.integration_id || rawStatus === "disconnected";
     test.addEventListener("click", async () => {
       if (provider.provider_key === "slack" && !window.confirm("This sends a real test message to the configured Slack channel. Continue?")) return;
       try {
@@ -248,7 +326,7 @@ async function renderMarketplaceCard(provider, connection) {
 
     const disconnect = element("button", "btn secondary", "Disconnect");
     disconnect.type = "button";
-    disconnect.disabled = !connection?.integration_id || status === "disconnected";
+    disconnect.disabled = !connection?.integration_id || rawStatus === "disconnected";
     disconnect.addEventListener("click", async () => {
       if (!window.confirm(`Disconnect ${provider.display_name} in GEVAX?`)) return;
       try {
@@ -340,16 +418,203 @@ async function loadKnowledgeDocuments() {
       const item = element("li", "card");
       const heading = element("div", "conversation-heading");
       heading.append(element("strong", "", doc.title));
-      heading.append(element("span", `badge ${doc.status === "ready" ? "configured" : "pending"}`, String(doc.status).toUpperCase()));
+      const statusBadge = String(doc.status || "unknown").toLowerCase();
+      heading.append(element("span", `badge ${statusBadge === "ready" ? "configured" : statusBadge === "failed" ? "failed" : "pending"}`, String(doc.status).toUpperCase()));
       item.append(heading);
       const meta = [doc.source_filename, doc.page_count ? `${doc.page_count} pages` : null, doc.media_type]
         .filter(Boolean).join(" · ");
       if (meta) item.append(element("p", "hint", meta));
+      if (doc.error_message) item.append(element("p", "alert error", doc.error_message));
+      const actions = element("div", "toolbar-row");
+      const reindexBtn = element("button", "btn secondary btn-sm", "Reindex");
+      reindexBtn.type = "button";
+      reindexBtn.addEventListener("click", async () => {
+        reindexBtn.disabled = true;
+        try {
+          await requestIntegration(`/v1/knowledge/documents/${encodeURIComponent(doc.id)}/reindex`, { method: "POST" });
+          await loadKnowledgeDocuments();
+        } catch (err) { knowledgeStatus.textContent = err.message; }
+      });
+      const deleteBtn = element("button", "btn secondary btn-sm", "Delete");
+      deleteBtn.type = "button";
+      deleteBtn.addEventListener("click", async () => {
+        if (!window.confirm(`Delete "${doc.title}" from this workspace?`)) return;
+        try {
+          await requestIntegration(`/v1/knowledge/documents/${encodeURIComponent(doc.id)}`, { method: "DELETE" });
+          await loadKnowledgeDocuments();
+        } catch (err) { knowledgeStatus.textContent = err.message; }
+      });
+      actions.append(reindexBtn, deleteBtn);
+      item.append(actions);
       knowledgeDocuments.append(item);
     }
   } catch (error) {
     knowledgeStatus.textContent = error.message;
   }
+}
+
+async function loadDashboard() {
+  try {
+    const [readyRes, workspaces, connections, approvals, executions, docs] = await Promise.all([
+      fetch("/readyz").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("/v1/workspaces").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/integrations/connections").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/approvals").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/executions").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/knowledge/documents").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    ]);
+
+    const svcEl = document.querySelector("#dash-service-status");
+    const voiceEl = document.querySelector("#dash-voice-detail");
+    if (svcEl) svcEl.textContent = readyRes?.status === "ready" ? "Operational" : "Degraded";
+    if (voiceEl) voiceEl.textContent = socket?.readyState === WebSocket.OPEN ? "Voice session active" : "Voice assistant ready";
+
+    const wsCount = document.querySelector("#dash-workspaces-count");
+    const wsActive = document.querySelector("#dash-active-workspace");
+    const currentWs = workspaces.find((w) => w.is_current) || workspaces[0];
+    if (wsCount) wsCount.textContent = String(workspaces.length);
+    if (wsActive) wsActive.textContent = currentWs ? `Active: ${currentWs.name}` : "No workspace";
+
+    const verifiedConns = connections.filter((c) => c.status === "connected" && c.last_tested_at);
+    const configuredConns = connections.filter((c) => c.status === "configured" || c.status === "connected");
+    const intCount = document.querySelector("#dash-integrations-count");
+    const intDetail = document.querySelector("#dash-integrations-detail");
+    if (intCount) intCount.textContent = String(verifiedConns.length);
+    if (intDetail) intDetail.textContent = `${configuredConns.length} configured · ${verifiedConns.length} verified`;
+
+    const pendingApprovals = approvals.filter((a) => a.status === "pending");
+    const appCount = document.querySelector("#dash-approvals-count");
+    if (appCount) appCount.textContent = String(pendingApprovals.length);
+
+    const succeeded = executions.filter((e) => e.status === "succeeded").length;
+    const failed = executions.filter((e) => e.status === "failed").length;
+    const execCount = document.querySelector("#dash-executions-count");
+    const execDetail = document.querySelector("#dash-executions-detail");
+    if (execCount) execCount.textContent = String(executions.length);
+    if (execDetail) execDetail.textContent = `${succeeded} succeeded · ${failed} failed`;
+
+    const readyDocs = docs.filter((d) => d.status === "ready").length;
+    const kbCount = document.querySelector("#dash-kb-count");
+    const kbDetail = document.querySelector("#dash-kb-detail");
+    if (kbCount) kbCount.textContent = String(docs.length);
+    if (kbDetail) kbDetail.textContent = `${readyDocs} ready for retrieval`;
+
+    const dashIntList = document.querySelector("#dash-integrations-list");
+    if (dashIntList) {
+      dashIntList.replaceChildren();
+      if (!configuredConns.length) {
+        dashIntList.append(element("p", "hint", "No external integrations configured yet."));
+      } else {
+        for (const conn of configuredConns) {
+          const row = element("div", "dash-row");
+          const left = element("div", "card-identity");
+          const logo = document.createElement("span");
+          logo.innerHTML = getLogo(conn.provider_key, 20);
+          left.append(logo, element("span", "", conn.display_name));
+          const verified = conn.status === "connected" && conn.last_tested_at;
+          row.append(left, element("span", `badge ${verified ? "configured" : "pending"}`, verified ? "Verified" : "Configured"));
+          dashIntList.append(row);
+        }
+      }
+    }
+
+    const dashExecList = document.querySelector("#dash-executions-list");
+    if (dashExecList) {
+      dashExecList.replaceChildren();
+      if (!executions.length) {
+        dashExecList.append(element("p", "hint", "No workflow executions recorded in this workspace yet."));
+      } else {
+        for (const ex of executions.slice(0, 6)) {
+          const row = element("div", "dash-row");
+          row.append(
+            element("span", "", ex.workflow_name || "Workflow"),
+            element("span", `badge ${ex.status === "succeeded" ? "configured" : ex.status === "failed" ? "failed" : "pending"}`, ex.status)
+          );
+          dashExecList.append(row);
+        }
+      }
+    }
+  } catch (err) {
+    console.error("Dashboard load error:", err);
+  }
+}
+
+async function loadExecutionHistory() {
+  const container = document.querySelector("#workspace-executions-list");
+  if (!container) return;
+  try {
+    const executions = await requestIntegration("/v1/executions");
+    container.replaceChildren();
+    if (!executions.length) {
+      container.append(element("p", "hint", "No workflow executions recorded yet. Generate, approve, and run a workflow to trace execution steps here."));
+      return;
+    }
+    for (const ex of executions) {
+      const card = element("div", "card");
+      const heading = element("div", "conversation-heading");
+      heading.append(
+        element("strong", "", ex.workflow_name || "Workflow Execution"),
+        element("span", `badge ${ex.status === "succeeded" ? "configured" : ex.status === "failed" ? "failed" : "pending"}`, ex.status)
+      );
+      card.append(heading);
+      const timing = [
+        ex.started_at ? `Started: ${new Date(ex.started_at).toLocaleString()}` : null,
+        ex.finished_at ? `Finished: ${new Date(ex.finished_at).toLocaleString()}` : null,
+        `${(ex.steps || []).length} step${(ex.steps || []).length === 1 ? "" : "s"}`,
+      ].filter(Boolean).join(" · ");
+      card.append(element("p", "hint", timing));
+      if (ex.error_summary) card.append(element("p", "alert error", ex.error_summary));
+
+      const inspectBtn = element("button", "btn secondary btn-sm", "Inspect in DAG");
+      inspectBtn.type = "button";
+      inspectBtn.style.marginTop = "10px";
+      inspectBtn.addEventListener("click", async () => {
+        try {
+          const wf = await requestIntegration(`/v1/workflows/${encodeURIComponent(ex.workflow_id)}`);
+          document.querySelector('.nav-link[data-view="workflows"]')?.click();
+          if (workflowCanvas) workflowCanvas.setDefinition(wf, ex);
+        } catch (err) { console.error(err); }
+      });
+      card.append(inspectBtn);
+      container.append(card);
+    }
+  } catch (err) {
+    container.replaceChildren(element("p", "alert error", err.message));
+  }
+}
+
+async function loadDiagnostics() {
+  const healthEl = document.querySelector("#diag-health-status");
+  const wsEl = document.querySelector("#diag-workspace-info");
+  const monEl = document.querySelector("#diag-monitoring-summary");
+  try {
+    const [ready, workspaces, summary] = await Promise.all([
+      fetch("/readyz").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("/v1/workspaces").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/monitoring/summary").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    if (healthEl) healthEl.textContent = ready?.status === "ready" ? "API and database services are healthy." : "Service readiness check unavailable.";
+    const cur = workspaces.find((w) => w.is_current) || workspaces[0];
+    if (wsEl) wsEl.textContent = cur ? `Active workspace: ${cur.name} (${workspaces.length} total)` : "No active workspace.";
+    if (monEl && summary) {
+      monEl.textContent = `Executions today: ${summary.executions?.total ?? 0} (${summary.executions?.succeeded ?? 0} succeeded, ${summary.executions?.failed ?? 0} failed) · ${(summary.integrations || []).length} active integration(s).`;
+    }
+  } catch (err) {
+    if (healthEl) healthEl.textContent = err.message;
+  }
+}
+
+async function refreshAllWorkspaceViews() {
+  await Promise.all([
+    loadWorkspaces(),
+    loadIntegrationStatus(),
+    loadKnowledgeDocuments(),
+    refreshWorkspaceTasks(),
+    loadExecutionHistory(),
+    loadDashboard(),
+    loadDiagnostics(),
+  ]);
+  if (workspacePlanner) await workspacePlanner.refreshWorkspaces();
 }
 
 async function refreshWorkspaceTasks() {
@@ -549,10 +814,20 @@ function openSocket() {
       }
       if (message.type === "web_sources") showWebSources(message);
       if (message.type === "knowledge_sources") {
+        if (voiceKnowledgeStatus) voiceKnowledgeStatus.textContent = message.results?.length ? `Retrieved ${message.results.length} workspace passage(s).` : "No relevant workspace document passages were found.";
         renderKnowledgeSources(voiceKnowledgeSources, message.results);
+      }
+      if (message.type === "workspace_created" && message.workspace) {
+        await loadWorkspaces();
+        if (workspacePlanner) await workspacePlanner.refreshWorkspaces();
+        await loadDashboard();
       }
       if (message.type === "transcript") {
         setPartial(message.role, message.text, message.final);
+        if (workflowVoiceButton && sessionId) {
+          workflowVoiceTranscriptAvailable = true;
+          workflowVoiceButton.disabled = false;
+        }
       }
       if (message.type === "interrupted") {
         clearPlayback();
@@ -569,7 +844,7 @@ function openSocket() {
         shouldReconnect = false;
         setStatus("Voice connection needs attention", "idle");
         if (voiceBlob) voiceBlob.setState("disconnected");
-        if (errorLabel) errorLabel.textContent = msg;
+        showError(msg);
       }
     };
 
@@ -741,14 +1016,18 @@ function initNavigation() {
         voice: "Voice Assistant",
         dashboard: "Operational Overview",
         workspaces: "Workspaces & Intelligent Planning",
-        workflows: "Workflow Graph & DAG Automation",
+        workflows: "Workflow Studio & DAG Automation",
         integrations: "Integration Marketplace",
         knowledge: "Workspace Knowledge Base",
         approvals: "Approval Centre",
         tasks: "Workspace Tasks",
-        executions: "Execution Telemetry",
+        executions: "Execution History",
+        settings: "Settings & Diagnostics",
       };
       if (titleEl) titleEl.textContent = titles[view] || "GEVAX";
+      if (view === "dashboard") void loadDashboard();
+      if (view === "executions") void loadExecutionHistory();
+      if (view === "settings") void loadDiagnostics();
     });
   });
 }
@@ -757,48 +1036,167 @@ function initNavigation() {
 if (startButton) startButton.addEventListener("click", startSession);
 if (stopButton) stopButton.addEventListener("click", stopSession);
 
+document.querySelector("#dash-open-marketplace")?.addEventListener("click", () => {
+  document.querySelector('.nav-link[data-view="integrations"]')?.click();
+});
+document.querySelector("#dash-open-executions")?.addEventListener("click", () => {
+  document.querySelector('.nav-link[data-view="executions"]')?.click();
+});
+
 document.querySelector("#ws-selector")?.addEventListener("change", async (e) => {
   const wsId = e.target.value;
   if (!wsId) return;
   try {
-    await fetch(`/v1/workspaces/${wsId}/switch`, { method: "POST" });
-    await refreshWorkspaceTasks();
-    await loadKnowledgeDocuments();
+    await fetch(`/v1/workspaces/${encodeURIComponent(wsId)}/switch`, { method: "POST" });
+    await refreshAllWorkspaceViews();
   } catch (err) {
     console.error("Workspace switch failed:", err);
   }
 });
 
-// Draft Generation with DAG Canvas Binding
-if (workflowGenerateButton) {
-  workflowGenerateButton.addEventListener("click", async () => {
-    const text = workflowInput?.value?.trim();
-    if (!text) return;
-    workflowStatus.textContent = "Analyzing intent and generating DAG...";
-    try {
-      const res = await fetch("/v1/workflows/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ schema_version: "v1", source_text: text }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Generation failed.");
-      workflowStatus.textContent = "Draft generated & validated.";
-      if (data.workflow && workflowCanvas) {
-        workflowCanvas.setDefinition(data.workflow);
-      }
-    } catch (err) {
-      workflowStatus.textContent = err.message;
+// Sync Visual DAG Canvas with workflow-editor.js events
+window.addEventListener("gevax:workflow-updated", (e) => {
+  if (workflowCanvas && e.detail?.definition) {
+    workflowCanvas.setDefinition(e.detail.definition);
+  }
+});
+window.addEventListener("gevax:execution-updated", (e) => {
+  if (workflowCanvas && e.detail?.definition) {
+    workflowCanvas.setDefinition(e.detail.definition, e.detail.execution);
+  }
+  void loadExecutionHistory();
+  void loadDashboard();
+});
+window.addEventListener("gevax:tasks-updated", () => {
+  void refreshWorkspaceTasks();
+  void loadDashboard();
+});
+
+// Workflow Generation (text, voice transcript, and follow-up refine)
+async function generateWorkflowDraft({ mode = "generate", fromVoice = false } = {}) {
+  const text = workflowInput?.value?.trim() || "";
+  if (!fromVoice && !text) {
+    if (workflowStatus) workflowStatus.textContent = "Enter a workflow request first.";
+    return;
+  }
+  if (workflowStatus) workflowStatus.textContent = "Analyzing intent and generating DAG…";
+  if (workflowQuestion) workflowQuestion.textContent = "";
+  try {
+    const body = fromVoice
+      ? { schema_version: "v1", voice_session_id: sessionId, source_text: text || undefined }
+      : { schema_version: "v1", source_text: text };
+    const res = await fetch("/v1/workflows/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Generation failed.");
+
+    if (data.clarifying_question) {
+      if (workflowStatus) workflowStatus.textContent = "Clarification needed";
+      if (workflowQuestion) workflowQuestion.textContent = data.clarifying_question;
+      if (workflowRefineButton) workflowRefineButton.disabled = false;
+    } else {
+      if (workflowStatus) workflowStatus.textContent = data.workflow ? "Draft generated & validated" : "Draft response ready";
     }
+
+    if (workflowKnowledgeStatus && Array.isArray(data.knowledge_sources)) {
+      workflowKnowledgeStatus.textContent = data.knowledge_sources.length
+        ? `Grounded with ${data.knowledge_sources.length} workspace document passage(s).`
+        : "";
+      if (workflowKnowledgeSources) renderKnowledgeSources(workflowKnowledgeSources, data.knowledge_sources);
+    }
+
+    if (data.workflow) {
+      if (workflowCanvas) workflowCanvas.setDefinition(data.workflow);
+      if (workflowResult) {
+        workflowResult.textContent = JSON.stringify(sanitizeValue(data.workflow), null, 2);
+        workflowResult.hidden = false;
+      }
+      window.dispatchEvent(new CustomEvent("gevax:workflow", { detail: data.workflow }));
+    }
+  } catch (err) {
+    if (workflowStatus) workflowStatus.textContent = err.message;
+  }
+}
+
+if (workflowGenerateButton) workflowGenerateButton.addEventListener("click", () => generateWorkflowDraft());
+if (workflowVoiceButton) workflowVoiceButton.addEventListener("click", () => generateWorkflowDraft({ fromVoice: true }));
+if (workflowRefineButton) workflowRefineButton.addEventListener("click", () => generateWorkflowDraft({ mode: "refine" }));
+
+// Marketplace filters & refresh
+function applyIntegrationFilters() {
+  const query = (integrationSearch?.value || "").trim().toLowerCase();
+  const cat = integrationCategory?.value || "all";
+  document.querySelectorAll("#integrations-list .integration-card").forEach((card) => {
+    const matchesCat = cat === "all" || card.dataset.category === cat;
+    const matchesText = !query || card.textContent.toLowerCase().includes(query);
+    card.style.display = matchesCat && matchesText ? "" : "none";
   });
 }
+integrationSearch?.addEventListener("input", applyIntegrationFilters);
+integrationCategory?.addEventListener("change", applyIntegrationFilters);
+document.querySelector("#integrations-refresh")?.addEventListener("click", () => loadIntegrationStatus());
+
+// Knowledge Base upload, refresh & search
+document.querySelector("#knowledge-refresh")?.addEventListener("click", () => loadKnowledgeDocuments());
+document.querySelector("#knowledge-upload")?.addEventListener("click", async () => {
+  const fileInput = document.querySelector("#knowledge-file");
+  const titleInput = document.querySelector("#knowledge-title");
+  const file = fileInput?.files?.[0];
+  if (!file) {
+    if (knowledgeStatus) knowledgeStatus.textContent = "Choose a .pdf, .docx, .txt, or .md file first.";
+    return;
+  }
+  if (knowledgeStatus) knowledgeStatus.textContent = "Uploading and indexing document…";
+  try {
+    const headers = {
+      "Content-Type": file.type || "application/octet-stream",
+      "X-File-Name": encodeURIComponent(file.name),
+    };
+    if (titleInput?.value?.trim()) {
+      headers["X-Document-Title"] = encodeURIComponent(titleInput.value.trim());
+    }
+    await requestIntegration("/v1/knowledge/documents/upload", {
+      method: "POST",
+      headers,
+      body: file,
+    });
+    if (fileInput) fileInput.value = "";
+    if (titleInput) titleInput.value = "";
+    await loadKnowledgeDocuments();
+    await loadDashboard();
+  } catch (err) {
+    if (knowledgeStatus) knowledgeStatus.textContent = err.message;
+  }
+});
+
+document.querySelector("#knowledge-search")?.addEventListener("click", async () => {
+  const q = document.querySelector("#knowledge-query")?.value?.trim();
+  if (!q) return;
+  if (knowledgeSearchStatus) knowledgeSearchStatus.textContent = "Searching workspace knowledge…";
+  try {
+    const data = await requestIntegration(`/v1/knowledge/search?q=${encodeURIComponent(q)}`);
+    const results = data.results || [];
+    if (knowledgeSearchStatus) {
+      knowledgeSearchStatus.textContent = results.length
+        ? `Found ${results.length} matching passage(s).`
+        : "No matching passages found in this workspace.";
+    }
+    if (knowledgeSearchResults) renderKnowledgeSources(knowledgeSearchResults, results);
+  } catch (err) {
+    if (knowledgeSearchStatus) knowledgeSearchStatus.textContent = err.message;
+  }
+});
+
+// Tasks & Executions refresh
+document.querySelector("#tasks-refresh")?.addEventListener("click", () => refreshWorkspaceTasks());
+document.querySelector("#workflow-history")?.addEventListener("click", () => loadExecutionHistory());
 
 // Startup Initialization
 document.addEventListener("DOMContentLoaded", async () => {
   initNavigation();
-  await loadWorkspaces();
-  await loadIntegrationStatus();
-  await loadKnowledgeDocuments();
-  await refreshWorkspaceTasks();
+  await refreshAllWorkspaceViews();
   initWorkflowEditor();
 });

@@ -9,7 +9,7 @@
   </head>
   <body>
     <div class="app-shell">
-      <!-- Restrained Enterprise Sidebar -->
+      <!-- Enterprise Sidebar -->
       <aside class="app-sidebar">
         <div class="sidebar-header">
           <div class="brand-logo" id="brand-logo-container"></div>
@@ -29,58 +29,61 @@
         <div class="sidebar-apps">
           <div class="sidebar-apps-label">
             <span>Workspace Apps</span>
-            <span class="hint" id="sidebar-apps-count">1 active</span>
+            <span class="hint" id="sidebar-apps-count">0 active</span>
           </div>
           <div class="sidebar-apps-icons" id="sidebar-apps-list"></div>
         </div>
 
         <nav class="sidebar-nav" aria-label="Main Navigation">
-          <a class="nav-link active" data-view="voice">
+          <a class="nav-link active" data-view="voice" href="#voice">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
             Voice Assistant
             <span class="nav-badge" id="nav-voice-badge">Ready</span>
           </a>
-          <a class="nav-link" data-view="dashboard">
+          <a class="nav-link" data-view="dashboard" href="#dashboard">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
             Dashboard
           </a>
-          <a class="nav-link" data-view="workspaces">
+          <a class="nav-link" data-view="workspaces" href="#workspaces">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             Workspaces
           </a>
-          <a class="nav-link" data-view="workflows">
+          <a class="nav-link" data-view="workflows" href="#workflows">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
             Workflow Graph
           </a>
-          <a class="nav-link" data-view="integrations">
+          <a class="nav-link" data-view="integrations" href="#integrations">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             Marketplace
-            <span class="nav-badge" id="nav-integrations-badge">Active</span>
           </a>
-          <a class="nav-link" data-view="knowledge">
+          <a class="nav-link" data-view="knowledge" href="#knowledge">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
             Knowledge Base
           </a>
-          <a class="nav-link" data-view="approvals">
+          <a class="nav-link" data-view="approvals" href="#approvals">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             Approval Centre
           </a>
-          <a class="nav-link" data-view="tasks">
+          <a class="nav-link" data-view="tasks" href="#tasks">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             Workspace tasks
           </a>
-          <a class="nav-link" data-view="executions">
+          <a class="nav-link" data-view="executions" href="#executions">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             Execution History
+          </a>
+          <a class="nav-link" data-view="settings" href="#settings">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+            Settings
           </a>
         </nav>
 
         <div class="sidebar-footer">
           <div class="user-profile">
-            <div class="user-avatar">AD</div>
+            <div class="user-avatar">GX</div>
             <div class="user-info">
-              <span class="user-name">owner@localhost</span>
-              <span class="user-role">Workspace Owner</span>
+              <span class="user-name">Enterprise Session</span>
+              <span class="user-role">Workspace Operator</span>
             </div>
           </div>
         </div>
@@ -96,17 +99,17 @@
             <div class="voice-status-pill">
               <span class="status-dot" id="status-dot"></span>
               <span id="status">Ready to connect</span>
-              <span id="latency" class="hint"></span>
+              <span id="latency" class="hint" hidden></span>
             </div>
           </div>
         </header>
 
         <div class="view-content">
-          <!-- 1. Voice Assistant View (Default) -->
+          <!-- 1. Voice Assistant View (Default - Preserved Atmospheric Studio) -->
           <section id="view-voice" class="view-section active">
             <div class="voice-hero-card">
               <div class="blob-container" id="voice-blob-container"></div>
-              
+
               <div class="voice-controls">
                 <button id="start" class="btn primary">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
@@ -117,8 +120,9 @@
                   Stop session
                 </button>
               </div>
-              <p class="voice-hint">Microphone PCM audio streams live to Gemini Live. The 3D fluid blob deforms in real time with actual spoken audio playback.</p>
-              
+              <p class="voice-hint">Speak naturally in English, Hindi, or mixed languages. Ask questions from your Knowledge Base or request workspaces and workflows.</p>
+              <p id="error" class="alert error" hidden></p>
+
               <div class="web-context">
                 <p id="web-info-status" class="hint"></p>
                 <ul id="web-info-sources" class="web-sources"></ul>
@@ -127,7 +131,7 @@
               </div>
             </div>
 
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
                 <h3>Live Session Transcript</h3>
                 <span id="session-label" class="badge">No active session</span>
@@ -136,27 +140,60 @@
             </div>
           </section>
 
-          <!-- 2. Dashboard View -->
+          <!-- 2. Dashboard View (Clean Operational Overview) -->
           <section id="view-dashboard" class="view-section">
             <div class="section-header">
               <h2>Operational Overview</h2>
-              <p class="lede">Grounded intelligence, real-time voice orchestration, and enterprise execution telemetry.</p>
+              <p class="lede">Live workspace readiness, verified integrations, pending approvals, and workflow execution status.</p>
             </div>
-            <div class="marketplace-grid">
-              <div class="card">
-                <h4>System Readiness</h4>
-                <p class="hint">PostgreSQL Supabase Migration 0009 active. Loopback single-user authorization enabled.</p>
-                <div style="margin-top: 12px;"><span class="badge configured">Database Ready</span></div>
+
+            <div class="kpi-grid" id="dashboard-kpis">
+              <div class="card kpi-card">
+                <span class="kpi-label">Service &amp; Voice</span>
+                <div class="kpi-value" id="dash-service-status">Checking…</div>
+                <span class="hint" id="dash-voice-detail">Live audio &amp; database readiness</span>
               </div>
-              <div class="card">
-                <h4>Voice Engine</h4>
-                <p class="hint">Gemini Live adapter bound to <code>gemini-3.8-live</code> with bidirectional audio streaming.</p>
-                <div style="margin-top: 12px;"><span class="badge configured">Live Streaming Ready</span></div>
+              <div class="card kpi-card">
+                <span class="kpi-label">Workspaces</span>
+                <div class="kpi-value" id="dash-workspaces-count">—</div>
+                <span class="hint" id="dash-active-workspace">Active workspace</span>
               </div>
-              <div class="card">
-                <h4>Execution Guardrails</h4>
-                <p class="hint">Separation of duties and approval snapshots required for external communication actions.</p>
-                <div style="margin-top: 12px;"><span class="badge configured">Approval Gate Enforced</span></div>
+              <div class="card kpi-card">
+                <span class="kpi-label">Verified Integrations</span>
+                <div class="kpi-value" id="dash-integrations-count">—</div>
+                <span class="hint" id="dash-integrations-detail">Connected &amp; tested providers</span>
+              </div>
+              <div class="card kpi-card">
+                <span class="kpi-label">Pending Approvals</span>
+                <div class="kpi-value" id="dash-approvals-count">—</div>
+                <span class="hint">Awaiting operator decision</span>
+              </div>
+              <div class="card kpi-card">
+                <span class="kpi-label">Recent Executions</span>
+                <div class="kpi-value" id="dash-executions-count">—</div>
+                <span class="hint" id="dash-executions-detail">Succeeded / Failed</span>
+              </div>
+              <div class="card kpi-card">
+                <span class="kpi-label">Knowledge Base</span>
+                <div class="kpi-value" id="dash-kb-count">—</div>
+                <span class="hint" id="dash-kb-detail">Indexed workspace documents</span>
+              </div>
+            </div>
+
+            <div class="dashboard-split">
+              <div class="card" aria-label="Visual workflow editor">
+                <div class="conversation-heading">
+                  <h3>Connected &amp; Verified Integrations</h3>
+                  <button type="button" class="btn secondary btn-sm" id="dash-open-marketplace">Marketplace</button>
+                </div>
+                <div id="dash-integrations-list" class="dash-list"><p class="hint">Loading…</p></div>
+              </div>
+              <div class="card" aria-label="Visual workflow editor">
+                <div class="conversation-heading">
+                  <h3>Recent Workflow Activity</h3>
+                  <button type="button" class="btn secondary btn-sm" id="dash-open-executions">Execution History</button>
+                </div>
+                <div id="dash-executions-list" class="dash-list"><p class="hint">Loading…</p></div>
               </div>
             </div>
           </section>
@@ -164,46 +201,101 @@
           <!-- 3. Workspaces & Planning View -->
           <section id="view-workspaces" class="view-section">
             <div class="section-header">
-              <h2>Workspace Management & Intelligent Planning</h2>
-              <p class="lede">Plan, isolate, and provision enterprise operational workspaces with automated execution diagrams.</p>
+              <h2>Workspace Management &amp; Intelligent Planning</h2>
+              <p class="lede">Switch workspaces, inspect available capabilities, and provision new tenant-isolated workspaces.</p>
             </div>
             <div id="ws-planner-mount"></div>
           </section>
 
-          <!-- 4. Workflow Automation View -->
+          <!-- 4. Workflow Graph & DAG Studio -->
           <section id="view-workflows" class="view-section">
             <div class="section-header">
-              <h2>Workflow Graph & DAG Automation</h2>
-              <p class="lede">Inspect visual DAG nodes, trigger intent generation, and monitor step execution with authentic brand badges.</p>
-            </div>
-
-            <div class="card">
-              <div class="conversation-heading">
-                <h3>Describe a workflow</h3>
-                <span id="workflow-status" class="badge">Validated DAG only</span>
-              </div>
-              <textarea id="workflow-request" rows="3" placeholder="e.g. When a database migration completes, notify our team on Slack with the release notes."></textarea>
-              <div class="controls" style="margin-top: 12px; display: flex; gap: 8px;">
-                <button id="workflow-generate" class="btn primary">Generate Draft</button>
-                <button id="workflow-from-voice" class="btn secondary" disabled>Use latest voice conversation</button>
-                <button id="workflow-editor-open" class="btn secondary">Open visual editor</button>
-              </div>
-              <p id="workflow-question" class="hint" style="margin-top: 8px;"></p>
+              <h2>Workflow Studio &amp; DAG Automation</h2>
+              <p class="lede">Generate, validate, approve, and execute workflows with real dependency graphs and step telemetry.</p>
             </div>
 
             <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
-                <h3>Visual DAG Graph</h3>
-                <div style="display: flex; gap: 8px;">
+                <h3>Describe a workflow</h3>
+                <span id="workflow-status" class="badge">Ready</span>
+              </div>
+              <textarea id="workflow-request" class="form-textarea" rows="3" placeholder="e.g. Create a workspace task for incident triage and notify our Slack channel."></textarea>
+              <div class="toolbar-row">
+                <button id="workflow-generate" class="btn primary">Generate Draft</button>
+                <button id="workflow-from-voice" class="btn secondary" disabled>Use latest voice conversation</button>
+                <button id="workflow-refine" class="btn secondary" disabled>Refine with follow-up</button>
+                <button id="workflow-editor-open" class="btn secondary">Open visual editor</button>
+              </div>
+              <p id="workflow-question" class="hint" style="margin-top: 8px;"></p>
+              <p id="workflow-knowledge-status" class="hint" style="margin-top: 6px;"></p>
+              <ul id="workflow-knowledge-sources" class="knowledge-sources"></ul>
+              <pre id="workflow-result" class="code-preview" hidden></pre>
+            </div>
+
+            <div class="card" aria-label="Visual workflow editor">
+              <div class="conversation-heading">
+                <h3>Workflow Lifecycle &amp; DAG Canvas</h3>
+                <div class="toolbar-row" style="margin-top:0;">
+                  <select id="workflow-picker" class="form-select"><option value="">Select workflow…</option></select>
+                  <select id="workflow-versions" class="form-select"><option value="">Version…</option></select>
+                  <button id="workflow-load" class="btn secondary">Load</button>
                   <button id="workflow-new" class="btn secondary">New Workflow</button>
-                  <button id="workflow-save" class="btn secondary">Save new version</button>
-                  <button id="workflow-request-approval" class="btn secondary">Request Approval</button>
-                  <button id="workflow-approve" class="btn secondary">Approve selected version</button>
-                  <button id="workflow-run" class="btn primary">Run Approved Version</button>
                 </div>
               </div>
-              <div id="dag-canvas-mount" style="min-height: 380px;"></div>
+
+              <div class="toolbar-row" style="margin-bottom: 14px;">
+                <button id="workflow-validate" class="btn secondary">Validate</button>
+                <button id="workflow-save" class="btn secondary">Save new version</button>
+                <button id="workflow-request-approval" class="btn secondary">Request Approval</button>
+                <button id="workflow-run" class="btn primary">Run Approved Version</button>
+              </div>
+
+              <div class="dag-studio-grid">
+                <div id="dag-canvas-mount" class="dag-canvas-host"></div>
+                <aside id="dag-node-inspector" class="dag-inspector">
+                  <h4>Node Inspector</h4>
+                  <p class="hint">Click any node in the workflow graph to inspect its provider, capability, sanitized inputs, and execution output.</p>
+                </aside>
+              </div>
+
               <div id="workflow-review" class="editor-review"></div>
+              <p id="workflow-map-summary" class="hint" style="margin-top: 8px;"></p>
+            </div>
+
+            <!-- Detailed Visual Editor Panel -->
+            <div id="workflow-editor" class="card" hidden>
+              <div class="conversation-heading">
+                <h3>Workflow Definition Editor</h3>
+                <button id="workflow-editor-close" class="btn secondary">Close editor</button>
+              </div>
+              <div class="editor-fields">
+                <label>Name <input id="editor-name" class="form-input" /></label>
+                <label>Description <textarea id="editor-description" class="form-textarea" rows="2"></textarea></label>
+                <label>Change Note <input id="editor-change-note" class="form-input" /></label>
+                <label>Trigger Type
+                  <select id="editor-trigger-type" class="form-select">
+                    <option value="manual">manual</option>
+                    <option value="voice">voice</option>
+                    <option value="schedule">schedule</option>
+                  </select>
+                </label>
+                <label>Trigger Description <input id="editor-trigger-description" class="form-input" /></label>
+              </div>
+              <div class="toolbar-row">
+                <button id="editor-add-input" type="button" class="btn secondary">Add Input</button>
+                <button id="editor-add-task" type="button" class="btn secondary">Add Task Node</button>
+                <button id="editor-add-slack" type="button" class="btn secondary">Add Slack Node</button>
+                <button id="editor-add-condition" type="button" class="btn secondary">Add Condition</button>
+                <button id="editor-add-edge" type="button" class="btn secondary">Add Connection</button>
+              </div>
+              <div id="editor-inputs" class="editor-list"></div>
+              <div id="editor-nodes" class="editor-list"></div>
+              <div id="editor-edges" class="editor-list"></div>
+              <div id="editor-conditions" class="editor-list"></div>
+              <div id="editor-outputs" class="editor-list"></div>
+              <div id="editor-failure" class="editor-list"></div>
+              <p id="editor-status" class="hint"></p>
+              <div id="workflow-map" hidden></div>
             </div>
           </section>
 
@@ -211,12 +303,12 @@
           <section id="view-integrations" class="view-section">
             <div class="section-header">
               <h2>Integration Marketplace</h2>
-              <p class="lede">Supported enterprise integrations with authentic brand assets, security status, and action testing.</p>
+              <p class="lede">Truthful provider status: distinguish catalogue-only entries, unconfigured adapters, and verified connections.</p>
             </div>
 
-            <div style="display: flex; gap: 12px; margin-bottom: 20px;">
-              <input id="integration-search" type="search" placeholder="Search integrations..." style="flex: 1; padding: 8px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: #fff; border-radius: var(--radius-sm);" />
-              <select id="integration-category" style="padding: 8px 12px; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: #fff; border-radius: var(--radius-sm);">
+            <div class="toolbar-row" style="margin-bottom: 16px;">
+              <input id="integration-search" type="search" class="form-input" placeholder="Search integrations..." style="flex: 1;" />
+              <select id="integration-category" class="form-select">
                 <option value="all">All Categories</option>
               </select>
               <button id="integrations-refresh" class="btn secondary">Refresh Status</button>
@@ -230,29 +322,29 @@
           <section id="view-knowledge" class="view-section">
             <div class="section-header">
               <h2>Workspace Knowledge Base</h2>
-              <p class="lede">Upload reference documents for grounded document intelligence, fast embeddings, and vector citations.</p>
+              <p class="lede">Upload supported documents (.pdf, .docx, .txt, .md) for grounded voice and workflow retrieval.</p>
             </div>
 
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
-                <h3>Upload Document</h3>
+                <h3>Upload &amp; Manage Documents</h3>
                 <button id="knowledge-refresh" class="btn secondary">Refresh List</button>
               </div>
-              <div style="display: flex; gap: 10px; margin-top: 12px;">
-                <input id="knowledge-title" type="text" placeholder="Title (optional)" style="flex: 1; padding: 8px 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #fff; border-radius: var(--radius-sm);" />
-                <input id="knowledge-file" type="file" accept=".pdf,.docx,.txt,.md" style="padding: 8px 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #fff; border-radius: var(--radius-sm);" />
-                <button id="knowledge-upload" class="btn primary">Upload & Index</button>
+              <div class="toolbar-row">
+                <input id="knowledge-title" type="text" class="form-input" placeholder="Document title (optional)" style="flex: 1;" />
+                <input id="knowledge-file" type="file" class="form-input" accept=".pdf,.docx,.txt,.md" />
+                <button id="knowledge-upload" class="btn primary">Upload &amp; Index</button>
               </div>
-              <p id="knowledge-status" class="hint" style="margin-top: 8px;">No documents loaded.</p>
-              <ul id="knowledge-documents" style="margin-top: 14px; list-style: none;"></ul>
+              <p id="knowledge-status" class="hint" style="margin-top: 10px;">Loading documents…</p>
+              <ul id="knowledge-documents" class="kb-doc-list"></ul>
             </div>
 
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
                 <h3>Search Workspace Knowledge</h3>
               </div>
-              <div style="display: flex; gap: 10px; margin-top: 12px;">
-                <input id="knowledge-query" type="text" placeholder="Ask a question about uploaded policies or docs..." style="flex: 1; padding: 8px 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); color: #fff; border-radius: var(--radius-sm);" />
+              <div class="toolbar-row">
+                <input id="knowledge-query" type="text" class="form-input" placeholder="Ask a question about uploaded policies or docs..." style="flex: 1;" />
                 <button id="knowledge-search" class="btn secondary">Search</button>
               </div>
               <p id="knowledge-search-status" class="hint" style="margin-top: 8px;"></p>
@@ -264,13 +356,19 @@
           <section id="view-approvals" class="view-section">
             <div class="section-header">
               <h2>Approval Centre</h2>
-              <p class="lede">Separation of duties review gate for workflows invoking external communication actions.</p>
+              <p class="lede">Backend-enforced review gate for workflows invoking external communication or operational actions.</p>
             </div>
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
-                <h3>Pending Approval Requests</h3>
+                <h3>Approval Queue</h3>
+                <div class="toolbar-row" style="margin-top: 0;">
+                  <select id="workflow-approval-picker" class="form-select"><option value="">Select approval…</option></select>
+                  <button id="workflow-approve" class="btn primary">Approve selected version</button>
+                  <button id="workflow-deny" class="btn secondary">Reject</button>
+                  <button id="workflow-restore" class="btn secondary" hidden>Restore Version</button>
+                </div>
               </div>
-              <div id="workflow-approvals" style="margin-top: 12px;"></div>
+              <div id="workflow-approvals" class="approvals-list" style="margin-top: 14px;"></div>
             </div>
           </section>
 
@@ -278,9 +376,9 @@
           <section id="view-tasks" class="view-section">
             <div class="section-header">
               <h2>Workspace tasks</h2>
-              <p class="lede">Operational tasks created and tracked by GEVAX autonomous workflows.</p>
+              <p class="lede">Operational tasks persisted in the active workspace.</p>
             </div>
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
                 <h3>Active Tasks</h3>
                 <button id="tasks-refresh" class="btn secondary">Refresh Tasks</button>
@@ -293,48 +391,43 @@
           <!-- 9. Execution History View -->
           <section id="view-executions" class="view-section">
             <div class="section-header">
-              <h2>Execution Telemetry</h2>
-              <p class="lede">Real-time audit trail of workflow DAG executions, step outcomes, and reconciliation states.</p>
+              <h2>Execution History</h2>
+              <p class="lede">Traceable record of approved workflow runs, step outcomes, timestamps, and errors.</p>
             </div>
-            <div class="card">
+            <div class="card" aria-label="Visual workflow editor">
               <div class="conversation-heading">
-                <h3>Recent Executions</h3>
+                <h3>Workspace Executions</h3>
                 <button id="workflow-history" class="btn secondary">Refresh History</button>
               </div>
+              <div id="workspace-executions-list" class="executions-list" style="margin-top: 12px;"></div>
               <div id="workflow-executions" style="margin-top: 12px;"></div>
+            </div>
+          </section>
+
+          <!-- 10. Settings & Diagnostics View -->
+          <section id="view-settings" class="view-section">
+            <div class="section-header">
+              <h2>Settings &amp; Diagnostics</h2>
+              <p class="lede">Sanitized workspace configuration, service health, and integration readiness.</p>
+            </div>
+            <div class="marketplace-grid">
+              <div class="card" aria-label="Visual workflow editor">
+                <h4>Service Health</h4>
+                <p id="diag-health-status" class="hint">Checking service readiness…</p>
+              </div>
+              <div class="card" aria-label="Visual workflow editor">
+                <h4>Active Workspace</h4>
+                <p id="diag-workspace-info" class="hint">Loading workspace info…</p>
+              </div>
+              <div class="card" aria-label="Visual workflow editor">
+                <h4>Integration Summary</h4>
+                <p id="diag-monitoring-summary" class="hint">Loading monitoring summary…</p>
+                <p id="monitoring-summary" class="hint" style="margin-top: 6px;"></p>
+              </div>
             </div>
           </section>
         </div>
       </main>
-    </div>
-
-    <!-- Hidden audio capture and editor bindings for compatibility -->
-    <div hidden>
-      <select id="workflow-picker"><option value="">Default</option></select>
-      <select id="workflow-versions"></select>
-      <select id="workflow-approval-picker"></select>
-      <input id="editor-name" />
-      <textarea id="editor-description"></textarea>
-      <input id="editor-change-note" />
-      <select id="editor-trigger-type"><option>manual</option></select>
-      <input id="editor-trigger-description" />
-      <div id="editor-inputs"></div>
-      <div id="editor-nodes"></div>
-      <div id="editor-edges"></div>
-      <div id="workflow-map"></div>
-      <button id="workflow-editor-open"></button>
-      <button id="workflow-editor-close"></button>
-      <button id="workflow-load"></button>
-      <button id="workflow-save"></button>
-      <button id="workflow-validate"></button>
-      <button id="workflow-deny"></button>
-      <button id="workflow-refine"></button>
-      <button id="workflow-restore"></button>
-      <p id="monitoring-summary"></p>
-      <pre id="workflow-result"></pre>
-      <p id="workflow-knowledge-status"></p>
-      <ul id="workflow-knowledge-sources"></ul>
-      <p id="error"></p>
     </div>
 
     <script type="module" src="/assets/app.js"></script>
