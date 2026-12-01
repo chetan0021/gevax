@@ -134,11 +134,11 @@ Conversation turns:
             api_key=self._api_key,
             http_options=types.HttpOptions(
                 api_version="v1beta",
-                timeout=30_000,
+                timeout=90_000,
                 retry_options=types.HttpRetryOptions(
-                    attempts=2,
+                    attempts=3,
                     initial_delay=0.5,
-                    max_delay=2,
+                    max_delay=4,
                 ),
             ),
         )

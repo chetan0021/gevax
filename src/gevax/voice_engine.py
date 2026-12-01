@@ -72,89 +72,96 @@ class GeminiLiveConnection:
             await self._session.send_tool_response(function_responses=[function_response])
 
     async def receive(self) -> AsyncIterator[LiveEvent]:
-        async for response in self._session.receive():
-            server = _field(response, "server_content")
-            update = _field(response, "session_resumption_update")
-            chunks: list[bytes] = []
-            input_text = output_text = None
-            input_final = output_final = False
-            interrupted = turn_complete = False
-            tool_call = _field(response, "tool_call")
-            function_calls = tuple(
-                {
-                    "id": _field(call, "id"),
-                    "name": _field(call, "name"),
-                    "args": _field(call, "args", {}) or {},
-                }
-                for call in (_field(tool_call, "function_calls", ()) or ())
-            )
-            cancellation = _field(response, "tool_call_cancellation")
-            cancelled_ids = tuple(_field(cancellation, "ids", ()) or ())
+        # google-genai's AsyncSession.receive() breaks after each turn_complete;
+        # loop across turns so the live WebSocket stays open for tool responses and follow-ups.
+        while True:
+            received_any = False
+            async for response in self._session.receive():
+                received_any = True
+                server = _field(response, "server_content")
+                update = _field(response, "session_resumption_update")
+                chunks: list[bytes] = []
+                input_text = output_text = None
+                input_final = output_final = False
+                interrupted = turn_complete = False
+                tool_call = _field(response, "tool_call")
+                function_calls = tuple(
+                    {
+                        "id": _field(call, "id"),
+                        "name": _field(call, "name"),
+                        "args": _field(call, "args", {}) or {},
+                    }
+                    for call in (_field(tool_call, "function_calls", ()) or ())
+                )
+                cancellation = _field(response, "tool_call_cancellation")
+                cancelled_ids = tuple(_field(cancellation, "ids", ()) or ())
 
-            if server:
-                interrupted = bool(_field(server, "interrupted", False))
-                turn_complete = bool(_field(server, "turn_complete", False))
-                input_transcription = _field(server, "input_transcription")
-                output_transcription = _field(server, "output_transcription")
-                if input_transcription:
-                    input_text = _field(input_transcription, "text")
-                    input_final = bool(_field(input_transcription, "finished", True))
-                if output_transcription:
-                    output_text = _field(output_transcription, "text")
-                    output_final = bool(_field(output_transcription, "finished", True))
+                if server:
+                    interrupted = bool(_field(server, "interrupted", False))
+                    turn_complete = bool(_field(server, "turn_complete", False))
+                    input_transcription = _field(server, "input_transcription")
+                    output_transcription = _field(server, "output_transcription")
+                    if input_transcription:
+                        input_text = _field(input_transcription, "text")
+                        input_final = bool(_field(input_transcription, "finished", True))
+                    if output_transcription:
+                        output_text = _field(output_transcription, "text")
+                        output_final = bool(_field(output_transcription, "finished", True))
 
-                model_turn = _field(server, "model_turn")
-                for part in _field(model_turn, "parts", ()) or ():
-                    inline = _field(part, "inline_data")
-                    data = _field(inline, "data") if inline else None
-                    if isinstance(data, bytes):
-                        chunks.append(data)
-                    elif isinstance(data, str):
-                        chunks.append(base64.b64decode(data))
+                    model_turn = _field(server, "model_turn")
+                    for part in _field(model_turn, "parts", ()) or ():
+                        inline = _field(part, "inline_data")
+                        data = _field(inline, "data") if inline else None
+                        if isinstance(data, bytes):
+                            chunks.append(data)
+                        elif isinstance(data, str):
+                            chunks.append(base64.b64decode(data))
 
-            handle = None
-            if update and _field(update, "resumable", False):
-                handle = _field(update, "new_handle")
+                handle = None
+                if update and _field(update, "resumable", False):
+                    handle = _field(update, "new_handle")
 
-            grounding = _field(server, "grounding_metadata") if server else None
-            web_sources: list[dict[str, str]] = []
-            web_queries: list[str] = []
-            for item in _field(grounding, "web_search_queries", ()) or ():
-                query = _field(item, "search_query", _field(item, "query", item))
-                if isinstance(query, str) and query.strip():
-                    web_queries.append(query.strip()[:500])
-            for chunk in _field(grounding, "grounding_chunks", ()) or ():
-                web = _field(chunk, "web")
-                uri = _field(web, "uri") if web else None
-                title = _field(web, "title") if web else None
-                if not isinstance(uri, str) or not isinstance(title, str):
-                    continue
-                parsed = urlparse(uri)
-                if (
-                    parsed.scheme not in {"http", "https"}
-                    or not parsed.hostname
-                    or parsed.username
-                    or parsed.password
-                ):
-                    continue
-                web_sources.append({"title": title[:240], "url": uri[:2048]})
-                if len(web_sources) == 10:
-                    break
+                grounding = _field(server, "grounding_metadata") if server else None
+                web_sources: list[dict[str, str]] = []
+                web_queries: list[str] = []
+                for item in _field(grounding, "web_search_queries", ()) or ():
+                    query = _field(item, "search_query", _field(item, "query", item))
+                    if isinstance(query, str) and query.strip():
+                        web_queries.append(query.strip()[:500])
+                for chunk in _field(grounding, "grounding_chunks", ()) or ():
+                    web = _field(chunk, "web")
+                    uri = _field(web, "uri") if web else None
+                    title = _field(web, "title") if web else None
+                    if not isinstance(uri, str) or not isinstance(title, str):
+                        continue
+                    parsed = urlparse(uri)
+                    if (
+                        parsed.scheme not in {"http", "https"}
+                        or not parsed.hostname
+                        or parsed.username
+                        or parsed.password
+                    ):
+                        continue
+                    web_sources.append({"title": title[:240], "url": uri[:2048]})
+                    if len(web_sources) == 10:
+                        break
 
-            yield LiveEvent(
-                audio_chunks=tuple(chunks),
-                input_transcript=input_text,
-                input_final=input_final,
-                output_transcript=output_text,
-                output_final=output_final,
-                interrupted=interrupted,
-                turn_complete=turn_complete,
-                resumption_handle=handle,
-                function_calls=function_calls,
-                cancelled_function_ids=cancelled_ids,
-                web_sources=tuple(web_sources),
-                web_search_queries=tuple(dict.fromkeys(web_queries))[:10],
-            )
+                yield LiveEvent(
+                    audio_chunks=tuple(chunks),
+                    input_transcript=input_text,
+                    input_final=input_final,
+                    output_transcript=output_text,
+                    output_final=output_final,
+                    interrupted=interrupted,
+                    turn_complete=turn_complete,
+                    resumption_handle=handle,
+                    function_calls=function_calls,
+                    cancelled_function_ids=cancelled_ids,
+                    web_sources=tuple(web_sources),
+                    web_search_queries=tuple(dict.fromkeys(web_queries))[:10],
+                )
+            if not received_any:
+                break
 
 
 class GeminiLiveGateway:
