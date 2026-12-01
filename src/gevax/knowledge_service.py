@@ -23,7 +23,61 @@ from gevax.security import Principal
 MAX_INDEX_CHUNKS = 600
 MAX_RETRIEVAL_CANDIDATES = 5000
 MAX_SEARCH_RESULTS = 10
-MIN_COSINE_SCORE = 0.12
+MIN_COSINE_SCORE = 0.28
+
+_HINGLISH_TERM_MAP: dict[str, str] = {
+    "chhutti": "छुट्टी leave",
+    "chutti": "छुट्टी leave",
+    "avkash": "अवकाश leave",
+    "aag": "आग fire",
+    "suraksha": "सुरक्षा safety",
+    "khata": "खाता account",
+    "anumati": "अनुमति approval",
+    "ijazat": "अनुमति approval",
+    "tankhwa": "वेतन payroll salary",
+    "vetan": "वेतन payroll salary",
+    "pehle": "पहले before",
+    "pahle": "पहले before",
+    "kitne": "कितने how many",
+    "din": "दिन days",
+    "kaunsa": "कौन सा which",
+    "konsa": "कौन सा which",
+    "kisko": "किसे to whom",
+    "dena": "देना submit",
+    "lena": "लेना request",
+    "lene": "लेना request",
+    "nikle": "निकलें exit",
+    "milen": "मिलें assemble",
+    "kidhar": "किधर where",
+    "kahan": "कहाँ where",
+    "kahaan": "कहाँ where",
+    "kharab": "खराब broken fault",
+    "upkaran": "उपकरण equipment",
+    "aur": "और",
+    "ke": "के",
+    "liye": "लिए",
+    "mein": "में",
+    "hota": "होता",
+    "hai": "है",
+}
+
+
+def normalize_multilingual_query(query: str) -> str:
+    """Normalize common Romanized Hinglish operational tokens to Hindi/English in-place."""
+    words = query.split()
+    changed = False
+    normalized_words: list[str] = []
+    for raw in words:
+        clean = raw.strip(".,?!:;\"'()[]{}").lower()
+        mapped = _HINGLISH_TERM_MAP.get(clean)
+        if mapped:
+            normalized_words.append(mapped)
+            changed = True
+        else:
+            normalized_words.append(raw)
+    if not changed:
+        return query
+    return " ".join(normalized_words)
 
 
 @dataclass(frozen=True)
@@ -306,7 +360,8 @@ def retrieve_knowledge(
         raise EmbeddingError(
             "Workspace knowledge uses an older embedding model. Reindex its documents before searching."
         )
-    query_vector = active_embedder.embed([query])[0]
+    normalized_query = normalize_multilingual_query(query)
+    query_vector = active_embedder.embed([normalized_query])[0]
     query_norm = math.sqrt(sum(float(value) ** 2 for value in query_vector))
     if query_norm == 0:
         return []

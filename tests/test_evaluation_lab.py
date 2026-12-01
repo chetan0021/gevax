@@ -115,3 +115,110 @@ def test_evaluation_api_endpoints_and_production_gate(client):
         assert client.post("/v1/evaluation/run", headers=headers).status_code == 404
     finally:
         client.app.state.settings = original
+
+
+def test_kb_hinglish_normalization_abstention_and_missing_model_error(monkeypatch):
+    from gevax.embeddings import EmbeddingError, FastEmbedder
+    from gevax.knowledge_service import MIN_COSINE_SCORE, normalize_multilingual_query
+    from gevax.evaluation_lab import BENCHMARK_PASSAGES, _cosine
+
+    # 1. Hinglish query normalizes cleanly and retrieves leave policy >= MIN_COSINE_SCORE
+    norm = normalize_multilingual_query("Chhutti lene ke liye kaunsa form aur kitne din pehle dena hota hai?")
+    assert "छुट्टी" in norm and "leave" in norm
+    embedder = FastEmbedder()
+    q_vec = embedder.embed([norm])[0]
+    leave_vec = embedder.embed([BENCHMARK_PASSAGES["leave"]])[0]
+    assert _cosine(q_vec, leave_vec) >= MIN_COSINE_SCORE
+
+    # 2. Adversarial out-of-domain query stays below MIN_COSINE_SCORE (safe abstention)
+    adv_vec = embedder.embed(["What is our company policy on Mars rover reimbursement and quantum coffee?"])[0]
+    for passage in BENCHMARK_PASSAGES.values():
+        p_vec = embedder.embed([passage])[0]
+        assert _cosine(adv_vec, p_vec) < MIN_COSINE_SCORE
+
+    # 3. Missing/unavailable embedding model raises EmbeddingError (never silent fallback)
+    def broken_load():
+        raise EmbeddingError("The local embedding model could not be loaded.")
+
+    monkeypatch.setattr("gevax.embeddings._load_model", broken_load)
+    try:
+        embedder.embed(["test"])
+        raise AssertionError("Expected EmbeddingError when model cannot load")
+    except EmbeddingError:
+        pass
+
+
+def test_ps1_ps2_ps3_flagship_hinglish_equipment_scenario():
+    import hashlib
+    from gevax.contracts import WorkflowCreate
+    from gevax.document_intelligence import ExtractedPage
+    from gevax.embeddings import FastEmbedder
+    from gevax.evaluation_lab import _make_isolated_session
+    from gevax.knowledge_service import index_document, retrieve_knowledge
+    from gevax.services import create_workflow, decide_approval, execute_workflow, list_tasks, request_approval
+
+    db, requester, approver = _make_isolated_session()
+    try:
+        embedder = FastEmbedder()
+        # PS1: Index English Equipment SOP
+        sop_text = (
+            "Equipment Fault SOP: If a compressor or industrial pump malfunctions, "
+            "shut off the main power valve immediately, log an urgent maintenance task, "
+            "and notify the operations supervisor."
+        )
+        doc, _created = index_document(
+            db,
+            requester,
+            title="Equipment Maintenance SOP",
+            pages=[ExtractedPage(page_number=1, text=sop_text)],
+            original_hash=hashlib.sha256(sop_text.encode("utf-8")).hexdigest(),
+            source_filename="equipment_sop.txt",
+            media_type="text/plain",
+            file_size_bytes=len(sop_text.encode("utf-8")),
+            page_count=1,
+            embedder=embedder,
+        )
+        assert doc.status == "ready"
+
+        # PS1 + PS3: Frontline employee asks in Hinglish
+        hits = retrieve_knowledge(
+            db,
+            requester.workspace_id,
+            "Agar upkaran kharab ho jaye toh suraksha SOP kya hai?",
+            embedder=embedder,
+        )
+        assert len(hits) >= 1
+        assert hits[0].document_id == doc.id
+
+        # PS2: Create workflow -> request approval -> approve (separate user) -> execute -> verify task persistence
+        wf = create_workflow(
+            db,
+            requester,
+            WorkflowCreate(
+                name="Equipment Fault Escalation",
+                description="Log maintenance task grounded in Equipment SOP",
+                trigger={"type": "voice", "description": "Hinglish frontline fault report"},
+                inputs=[],
+                nodes=[
+                    {
+                        "key": "log_fault",
+                        "kind": "workspace.task.create",
+                        "config": {
+                            "title": "Compressor Fault Inspection",
+                            "description": f"Grounded in {hits[0].reference}",
+                        },
+                    }
+                ],
+                connections=[],
+                expected_outputs=["Maintenance task created"],
+            ),
+        )
+        app = request_approval(db, requester, wf.id, "Frontline escalation")
+        decide_approval(db, approver, app.id, "approve", "Approved by supervisor")
+        ex = execute_workflow(db, requester, wf.id, app.id)
+        assert ex.status == "succeeded"
+
+        persisted_tasks = list_tasks(db, requester.workspace_id)
+        assert any(t.title == "Compressor Fault Inspection" for t in persisted_tasks)
+    finally:
+        db.close()

@@ -25,7 +25,7 @@ from sqlalchemy.pool import StaticPool
 from gevax.config import Settings
 from gevax.contracts import WorkflowCreate
 from gevax.embeddings import FastEmbedder
-from gevax.knowledge_service import MIN_COSINE_SCORE
+from gevax.knowledge_service import MIN_COSINE_SCORE, normalize_multilingual_query
 from gevax.models import ApprovalRequest, Base, Execution, User, Workspace
 from gevax.security import Principal
 from gevax.services import (
@@ -161,7 +161,8 @@ def _run_knowledge_benchmark(cases: list[dict[str, Any]]) -> tuple[dict[str, Any
 
     for case in cases:
         t0 = perf_counter()
-        q_vec = model.embed([case["input"]])[0]
+        normalized_input = normalize_multilingual_query(case["input"])
+        q_vec = model.embed([normalized_input])[0]
         elapsed_ms = (perf_counter() - t0) * 1000.0
         timings_ms.append(elapsed_ms)
 
