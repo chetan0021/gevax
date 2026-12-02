@@ -191,9 +191,42 @@ Conversation turns:
                     raise WorkflowGenerationError("Gemini returned an empty workflow response")
                 raw = json.loads(text)
                 if isinstance(raw, dict) and isinstance(raw.get("workflow"), dict):
-                    sv = raw["workflow"].get("schema_version")
-                    if sv in {None, "", "1", "1.0"}:
-                        raw["workflow"]["schema_version"] = "v1"
+                    wf = raw["workflow"]
+                    if wf.get("schema_version") in {None, "", "1", "1.0"}:
+                        wf["schema_version"] = "v1"
+                    integration_aliases = {
+                        "workspace": "workspace.task.create",
+                        "slack": "slack.webhook",
+                        "github": "github.issues",
+                        "sheets": "google.sheets",
+                        "google_sheets": "google.sheets",
+                    }
+                    if isinstance(wf.get("required_integrations"), list):
+                        wf["required_integrations"] = list(
+                            dict.fromkeys(
+                                integration_aliases.get(str(item).strip().lower(), item)
+                                for item in wf["required_integrations"]
+                            )
+                        )
+                    node_kinds: dict[str, str] = {}
+                    for node in wf.get("nodes") or []:
+                        if not isinstance(node, dict):
+                            continue
+                        if node.get("capability_version") in {None, "", "1.0", "v1"}:
+                            node["capability_version"] = "1"
+                        if node.get("key") and node.get("kind"):
+                            node_kinds[str(node["key"])] = str(node["kind"])
+                        cfg = node.get("config")
+                        if (
+                            node.get("kind") == "slack.message.send"
+                            and isinstance(cfg, dict)
+                            and "text" not in cfg
+                            and "message" in cfg
+                        ):
+                            cfg["text"] = cfg.pop("message")
+                    for conn in wf.get("connections") or []:
+                        if isinstance(conn, dict) and node_kinds.get(str(conn.get("source"))) != "workflow.condition":
+                            conn["branch"] = None
                 return WorkflowGenerationResult.model_validate(raw)
             raise WorkflowGenerationError(
                 "Gemini is temporarily busy. Your voice transcript is saved; "
