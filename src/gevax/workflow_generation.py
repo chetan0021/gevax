@@ -226,7 +226,7 @@ Conversation turns:
                             cfg["text"] = cfg.pop("message")
                     for conn in wf.get("connections") or []:
                         if isinstance(conn, dict) and node_kinds.get(str(conn.get("source"))) != "workflow.condition":
-                            conn["branch"] = None
+                            conn.pop("branch", None)
                 return WorkflowGenerationResult.model_validate(raw)
             raise WorkflowGenerationError(
                 "Gemini is temporarily busy. Your voice transcript is saved; "
