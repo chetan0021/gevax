@@ -1303,3 +1303,103 @@ input:focus, textarea:focus, select:focus {
   font-size: 0.7rem;
   letter-spacing: 0.06em;
 }
+
+/* Workflow Definition Editor */
+#workflow-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#workflow-editor .editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+#workflow-editor .editor-field,
+#workflow-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+#workflow-editor .editor-field-wide {
+  grid-column: 1 / -1;
+}
+
+#workflow-editor input,
+#workflow-editor select,
+#workflow-editor textarea {
+  width: 100%;
+  background: rgba(12, 13, 18, 0.85);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+#workflow-editor input:focus,
+#workflow-editor select:focus,
+#workflow-editor textarea:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.18);
+}
+
+#workflow-editor .node-card,
+#workflow-editor .edge-card,
+#workflow-editor .input-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+#workflow-editor .node-card-header,
+#workflow-editor .inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#workflow-editor .inline-row > label {
+  flex: 1;
+  min-width: 180px;
+}
+
+#workflow-editor .action-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+#workflow-editor button.small {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: var(--radius-full);
+  padding: 5px 12px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  cursor: pointer;
+  align-self: flex-start;
+  transition: all var(--transition-fast);
+}
+
+#workflow-editor button.small:hover {
+  color: #fff;
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+}
