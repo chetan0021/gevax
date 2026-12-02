@@ -144,7 +144,7 @@ def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
             pass
         assert seen["model"] == "gemini-3.8-live"
         names = [item["name"] for item in seen["config"]["tools"][0]["function_declarations"]]
-        assert names == ["web_search", "get_weather", "search_knowledge"]
+        assert names == ["web_search", "get_weather", "search_knowledge", "search_workspace_history"]
         assert all(item["behavior"] == "NON_BLOCKING"
                    for item in seen["config"]["tools"][0]["function_declarations"])
 
@@ -154,7 +154,7 @@ def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
             pass
         assert seen["config"]["tools"][0] == {"google_search": {}}
         grounded_declarations = seen["config"]["tools"][1]["function_declarations"]
-        assert [item["name"] for item in grounded_declarations] == ["search_knowledge"]
+        assert [item["name"] for item in grounded_declarations] == ["search_knowledge", "search_workspace_history"]
 
         disabled_search = GeminiLiveGateway("test-key", "gemini-3.8-live", search_enabled=False,
                                             tavily_api_key="", weather_enabled=False)
@@ -162,6 +162,6 @@ def test_gateway_declares_only_enabled_optional_tools(monkeypatch):
             pass
         disabled_tools = seen["config"]["tools"]
         assert len(disabled_tools) == 1
-        assert [item["name"] for item in disabled_tools[0]["function_declarations"]] == ["search_knowledge"]
+        assert [item["name"] for item in disabled_tools[0]["function_declarations"]] == ["search_knowledge", "search_workspace_history"]
 
     asyncio.run(verify())

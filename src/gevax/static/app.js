@@ -817,6 +817,13 @@ function openSocket() {
         if (voiceKnowledgeStatus) voiceKnowledgeStatus.textContent = message.results?.length ? `Retrieved ${message.results.length} workspace passage(s).` : "No relevant workspace document passages were found.";
         renderKnowledgeSources(voiceKnowledgeSources, message.results);
       }
+      if (message.type === "workspace_history") {
+        const taskCount = message.tasks?.length || 0;
+        const execCount = message.executions?.length || 0;
+        if (voiceKnowledgeStatus) {
+          voiceKnowledgeStatus.textContent = `Workspace history: ${taskCount} matching task(s), ${execCount} execution(s).`;
+        }
+      }
       if (message.type === "workspace_created" && message.workspace) {
         await loadWorkspaces();
         if (workspacePlanner) await workspacePlanner.refreshWorkspaces();
@@ -1228,13 +1235,107 @@ document.querySelector("#knowledge-search")?.addEventListener("click", async () 
   }
 });
 
-// Tasks & Executions refresh
-document.querySelector("#tasks-refresh")?.addEventListener("click", () => refreshWorkspaceTasks());
+// Tasks, Frontline Cases & Executions refresh
+async function loadFrontlineCases() {
+  const listEl = document.querySelector("#cases-list");
+  const statusEl = document.querySelector("#cases-status");
+  if (!listEl) return;
+  try {
+    const cases = await requestIntegration("/v1/cases");
+    listEl.innerHTML = "";
+    if (!cases.length) {
+      const li = document.createElement("li");
+      li.className = "hint";
+      li.textContent = "No frontline cases logged in this workspace yet.";
+      listEl.appendChild(li);
+      return;
+    }
+    cases.forEach((c) => {
+      const li = document.createElement("li");
+      li.className = "task-item";
+      li.style.padding = "10px 0";
+      li.style.borderBottom = "1px solid rgba(255,255,255,0.08)";
+      const header = document.createElement("div");
+      header.style.display = "flex";
+      header.style.justifyContent = "space-between";
+      header.style.alignItems = "center";
+      header.style.gap = "8px";
+      const title = document.createElement("strong");
+      title.textContent = `[${c.priority}] ${c.title} (${c.customer_ref})`;
+      const badge = document.createElement("span");
+      badge.className = `status-badge ${c.status === "escalated" ? "warn" : "ok"}`;
+      badge.textContent = c.status === "escalated"
+        ? `escalated${c.notification_status ? ` · slack: ${c.notification_status}` : ""}`
+        : "open";
+      header.append(title, badge);
+      const summary = document.createElement("p");
+      summary.className = "hint";
+      summary.style.margin = "4px 0 6px";
+      summary.textContent = c.escalation_note ? `${c.summary} — Escalation: ${c.escalation_note}` : c.summary;
+      li.append(header, summary);
+      if (c.status !== "escalated") {
+        const escBtn = document.createElement("button");
+        escBtn.className = "btn secondary";
+        escBtn.textContent = "Escalate to Supervisor";
+        escBtn.addEventListener("click", async () => {
+          escBtn.disabled = true;
+          try {
+            await requestIntegration(`/v1/cases/${encodeURIComponent(c.id)}/escalate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ escalation_note: `Escalated from Frontline Queue: ${c.summary}`, notify_slack: false }),
+            });
+            await loadFrontlineCases();
+          } catch (err) {
+            if (statusEl) statusEl.textContent = err.message;
+            escBtn.disabled = false;
+          }
+        });
+        li.appendChild(escBtn);
+      }
+      listEl.appendChild(li);
+    });
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message;
+  }
+}
+
+document.querySelector("#case-create")?.addEventListener("click", async () => {
+  const customer = document.querySelector("#case-customer")?.value?.trim();
+  const title = document.querySelector("#case-title")?.value?.trim();
+  const priority = document.querySelector("#case-priority")?.value || "P2";
+  const summary = document.querySelector("#case-summary")?.value?.trim();
+  const statusEl = document.querySelector("#cases-status");
+  if (!customer || !title || !summary) {
+    if (statusEl) statusEl.textContent = "Enter customer/site, title, and summary.";
+    return;
+  }
+  try {
+    await requestIntegration("/v1/cases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer_ref: customer, title, priority, summary, voice_session_id: sessionId || null }),
+    });
+    if (document.querySelector("#case-title")) document.querySelector("#case-title").value = "";
+    if (document.querySelector("#case-summary")) document.querySelector("#case-summary").value = "";
+    if (statusEl) statusEl.textContent = "Frontline case logged and linked to workspace task.";
+    await Promise.all([loadFrontlineCases(), refreshWorkspaceTasks()]);
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message;
+  }
+});
+
+document.querySelector("#cases-refresh")?.addEventListener("click", () => loadFrontlineCases());
+document.querySelector("#tasks-refresh")?.addEventListener("click", () => {
+  void refreshWorkspaceTasks();
+  void loadFrontlineCases();
+});
 document.querySelector("#workflow-history")?.addEventListener("click", () => loadExecutionHistory());
 
 // Startup Initialization
 document.addEventListener("DOMContentLoaded", async () => {
   initNavigation();
   await refreshAllWorkspaceViews();
+  await loadFrontlineCases();
   initWorkflowEditor();
 });

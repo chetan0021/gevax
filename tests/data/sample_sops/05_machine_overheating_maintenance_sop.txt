@@ -1,0 +1,22 @@
+[SYNTHETIC TEST FIXTURE - FOR GEVAX VOICE & KNOWLEDGE EVALUATION]
+
+Title: Machine Thermal Overheating & Maintenance Procedure (SOP-MNT-305)
+Applies to: Plant Operations, Maintenance Technicians, and Shift Supervisors
+
+Section 1 — Immediate Safety & Inspection (Overheating > 85°C):
+1. If Machine 3 (or any rotary drive unit) reports overheating above 85°C or thermal alarm:
+   a) Reduce load and switch the unit to standby/safe-idle mode; if temperature exceeds 95°C, trigger emergency shutdown.
+   b) Verify coolant flow valve V-301 is fully open and inspect the cooling fan intake for dust or blockage.
+   c) Check bearing housing temperature with an infrared thermometer and inspect oil sight-glass level.
+
+Section 2 — Recurring Incident Check & Maintenance Task:
+1. If the same machine overheated within the last 14 days (recurring incident):
+   a) Check previous workspace maintenance tasks and execution logs to confirm whether coolant flush or belt tensioning was completed.
+   b) Create a high-priority maintenance task in GEVAX specifying the machine ID, observed temperature, and whether it is a recurring failure.
+   c) Do not restart full-load operation until cooling fan belts and thermal sensors are cleared.
+
+Section 3 — Supervisor Notification & Escalation:
+1. Inform the Shift Supervisor via the configured Slack operations channel with:
+   - Machine identifier (e.g., Machine 3) and current symptom (overheating).
+   - Whether this is a repeat incident from the previous week.
+   - The created maintenance task ID and required approval status.

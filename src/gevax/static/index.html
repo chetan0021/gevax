@@ -414,6 +414,28 @@
             <p id="tasks-status" class="hint" style="margin-top: 8px;">Loading tasks...</p>
             <ul id="tasks-list" class="task-list" style="margin-top: 12px; list-style: none;"></ul>
           </div>
+          <div class="card" style="margin-top: 16px;">
+            <div class="conversation-heading">
+              <h3>Frontline Cases & Escalation (PS3)</h3>
+              <button id="cases-refresh" class="btn secondary">Refresh Cases</button>
+            </div>
+            <p class="hint" style="margin-top: 6px;">Isolated per-workspace frontline case context with human escalation handoff.</p>
+            <div class="toolbar-row" style="margin-top: 12px; flex-wrap: wrap; gap: 8px;">
+              <input id="case-customer" class="form-input" placeholder="Customer / Site Ref (e.g. Plant-B / Acme)" style="flex: 1; min-width: 180px;" />
+              <input id="case-title" class="form-input" placeholder="Case title" style="flex: 1.5; min-width: 200px;" />
+              <select id="case-priority" class="form-select">
+                <option value="P1">P1 Critical</option>
+                <option value="P2" selected>P2 High</option>
+                <option value="P3">P3 Normal</option>
+              </select>
+            </div>
+            <textarea id="case-summary" class="form-input" rows="2" placeholder="Case summary and frontline symptoms..." style="width: 100%; margin-top: 8px;"></textarea>
+            <div class="button-row" style="margin-top: 8px;">
+              <button id="case-create" class="btn primary">Log Frontline Case</button>
+              <span id="cases-status" class="hint"></span>
+            </div>
+            <ul id="cases-list" class="task-list" style="margin-top: 12px; list-style: none;"></ul>
+          </div>
         </section>
 
         <!-- 9. Execution History View -->

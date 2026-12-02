@@ -6,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, Literal
 from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -13,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -90,6 +92,7 @@ from gevax.models import (
     Workflow,
     WorkflowVersion,
     Workspace,
+    WorkspaceTask,
 )
 from gevax.security import Principal, current_principal, issue_token, require_admin, verify_password
 from gevax.services import (
@@ -2015,3 +2018,143 @@ def evaluation_export(
     run = get_milestone_run(run_id) if run_id else None
     md = export_evidence_markdown(run)
     return PlainTextResponse(content=md, media_type="text/markdown; charset=utf-8")
+
+
+# --- PS3: Frontline Case & Escalation (workspace-isolated, separate from general chat) ---
+
+class FrontlineCaseCreate(BaseModel):
+    customer_ref: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=2, max_length=200)
+    priority: Literal["P1", "P2", "P3"] = "P2"
+    summary: str = Field(min_length=2, max_length=2000)
+    voice_session_id: str | None = Field(default=None, max_length=64)
+
+
+class FrontlineCaseEscalate(BaseModel):
+    escalation_note: str = Field(min_length=2, max_length=1200)
+    notify_slack: bool = False
+
+
+def _collect_cases(session: Session, workspace_id: str) -> list[dict[str, Any]]:
+    rows = session.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.workspace_id == workspace_id,
+            AuditEvent.resource_type == "frontline_case",
+        )
+        .order_by(AuditEvent.created_at.asc())
+    ).all()
+    cases: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        cid = row.resource_id
+        if not cid:
+            continue
+        details = dict(row.details_json or {})
+        if row.action == "frontline.case.created":
+            cases[cid] = {
+                "id": cid,
+                "customer_ref": details.get("customer_ref", "Frontline Case"),
+                "title": details.get("title", "Untitled case"),
+                "priority": details.get("priority", "P2"),
+                "summary": details.get("summary", ""),
+                "task_id": details.get("task_id"),
+                "voice_session_id": details.get("voice_session_id"),
+                "status": "open",
+                "escalation_note": None,
+                "notification_status": None,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.created_at.isoformat() if row.created_at else None,
+            }
+        elif row.action == "frontline.case.escalated" and cid in cases:
+            cases[cid]["status"] = "escalated"
+            cases[cid]["escalation_note"] = details.get("escalation_note")
+            cases[cid]["notification_status"] = details.get("notification_status")
+            cases[cid]["updated_at"] = row.created_at.isoformat() if row.created_at else None
+    return sorted(cases.values(), key=lambda c: c.get("updated_at") or "", reverse=True)
+
+
+@app.get("/v1/cases", tags=["frontline"])
+def list_frontline_cases(
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    return _collect_cases(session, principal.workspace_id)
+
+
+@app.post("/v1/cases", status_code=201, tags=["frontline"])
+def create_frontline_case(
+    data: FrontlineCaseCreate,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    task = WorkspaceTask(
+        workspace_id=principal.workspace_id,
+        created_by=principal.user_id,
+        title=f"[{data.priority}] {data.title}"[:240],
+        description=f"Customer/Site: {data.customer_ref}\nSummary: {data.summary}",
+    )
+    session.add(task)
+    session.flush()
+    case_id = task.id
+    audit(
+        session,
+        principal,
+        "frontline.case.created",
+        "frontline_case",
+        case_id,
+        {
+            "customer_ref": data.customer_ref,
+            "title": data.title,
+            "priority": data.priority,
+            "summary": data.summary,
+            "task_id": task.id,
+            "voice_session_id": data.voice_session_id,
+        },
+    )
+    session.commit()
+    return _collect_cases(session, principal.workspace_id)[0]
+
+
+@app.post("/v1/cases/{case_id}/escalate", tags=["frontline"])
+def escalate_frontline_case(
+    case_id: str,
+    data: FrontlineCaseEscalate,
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    cases = {item["id"]: item for item in _collect_cases(session, principal.workspace_id)}
+    case = cases.get(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Frontline case not found in this workspace")
+
+    notification_status = "not_requested"
+    if data.notify_slack:
+        slack_url = request.app.state.settings.slack_webhook_url
+        if not valid_slack_webhook(slack_url):
+            notification_status = "not_configured"
+        else:
+            try:
+                send_slack_message(
+                    slack_url,
+                    f"[GEVAX Escalation {case['priority']}] {case['title']} ({case['customer_ref']}): {data.escalation_note}",
+                    request.app.state.settings.slack_timeout_seconds,
+                )
+                notification_status = "delivered"
+            except Exception:  # noqa: BLE001
+                notification_status = "failed"
+
+    audit(
+        session,
+        principal,
+        "frontline.case.escalated",
+        "frontline_case",
+        case_id,
+        {
+            "escalation_note": data.escalation_note,
+            "notification_status": notification_status,
+        },
+    )
+    session.commit()
+    updated = {item["id"]: item for item in _collect_cases(session, principal.workspace_id)}[case_id]
+    return updated

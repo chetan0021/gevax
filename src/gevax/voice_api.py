@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from gevax.db import get_session
 from gevax.embeddings import EmbeddingError
 from gevax.knowledge_service import retrieve_knowledge
-from gevax.models import VoiceSession
+from gevax.models import Execution, VoiceSession, Workflow, WorkspaceTask
 from gevax.security import Principal, current_principal
 from gevax.services import add_message
 
@@ -95,6 +95,61 @@ def _search_workspace_knowledge(factory, workspace_id: str, query: str, embedder
             }
             for hit in hits
         ]
+
+
+def _search_workspace_history(factory, workspace_id: str, query: str) -> dict:
+    """Read-only lookup of recent tasks and workflow executions in the current workspace."""
+    terms = [t.strip().lower() for t in query.split() if len(t.strip()) >= 2][:6]
+    with factory() as db:
+        task_rows = db.scalars(
+            select(WorkspaceTask)
+            .where(WorkspaceTask.workspace_id == workspace_id)
+            .order_by(WorkspaceTask.created_at.desc())
+            .limit(20)
+        ).all()
+        matched_tasks = [
+            {
+                "id": row.id,
+                "title": row.title,
+                "description": row.description[:400],
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in task_rows
+            if not terms
+            or any(
+                term in f"{row.title} {row.description}".lower()
+                for term in terms
+            )
+        ][:5]
+        exec_rows = db.execute(
+            select(Execution, Workflow.name)
+            .join(Workflow, Workflow.id == Execution.workflow_id)
+            .where(Execution.workspace_id == workspace_id)
+            .order_by(Execution.created_at.desc())
+            .limit(15)
+        ).all()
+        matched_executions = [
+            {
+                "id": ex.id,
+                "workflow_name": wf_name,
+                "status": ex.status,
+                "created_at": ex.created_at.isoformat() if ex.created_at else None,
+                "error_message": ex.error_message,
+            }
+            for ex, wf_name in exec_rows
+            if not terms
+            or any(
+                term in f"{wf_name} {ex.status} {ex.error_message or ''}".lower()
+                for term in terms
+            )
+        ][:5]
+        return {
+            "tasks": matched_tasks,
+            "executions": matched_executions,
+            "message": ""
+            if (matched_tasks or matched_executions)
+            else "No matching previous tasks or workflow executions were found in this workspace.",
+        }
 
 
 def _merge_transcript_text(current: str, fragment: str) -> str:
@@ -215,14 +270,14 @@ async def live_voice(
             pending_transcripts = {"user": "", "assistant": ""}
             tool_tasks: dict[str, asyncio.Task] = {}
             tools_used: set[str] = set()
-            lookup_counts = {"web_search": 0, "get_weather": 0, "search_knowledge": 0}
+            lookup_counts = {"web_search": 0, "get_weather": 0, "search_knowledge": 0, "search_workspace_history": 0}
             lookup_epoch = 0
 
             async def answer_tool(call: dict, event_epoch: int) -> None:
                 function_id = str(call.get("id") or "")
                 name = str(call.get("name") or "")
                 args = call.get("args") if isinstance(call.get("args"), dict) else {}
-                if not function_id or name not in {"web_search", "get_weather", "search_knowledge"}:
+                if not function_id or name not in {"web_search", "get_weather", "search_knowledge", "search_workspace_history"}:
                     return
                 if name in tools_used:
                     result = {"error": "Only one lookup of this type is allowed in each user turn."}
@@ -249,7 +304,7 @@ async def live_voice(
                 await websocket.send_json({
                     "type": "lookup_status",
                     "lookup": name,
-                    "status": "searching" if name in {"web_search", "search_knowledge"} else "loading",
+                    "status": "searching" if name in {"web_search", "search_knowledge", "search_workspace_history"} else "loading",
                     "epoch": event_epoch,
                 })
                 ui_message = None
@@ -265,6 +320,26 @@ async def live_voice(
                         forecast = args.get("forecast", False)
                         result = await get_weather(location, forecast)
                         ui_message = {"type": "weather_result", "data": result, "epoch": event_epoch}
+                    elif name == "search_workspace_history":
+                        query = str(args.get("query") or "").strip()
+                        if len(query) < 2 or len(query) > 300:
+                            result = {"error": "Provide a workspace history query between 2 and 300 characters."}
+                            ui_message = {
+                                "type": "lookup_status", "lookup": name, "status": "unavailable",
+                                "message": result["error"], "epoch": event_epoch,
+                            }
+                        else:
+                            result = await asyncio.to_thread(
+                                _search_workspace_history,
+                                websocket.app.state.SessionLocal,
+                                principal.workspace_id,
+                                query,
+                            )
+                            ui_message = {
+                                "type": "workspace_history", "query": query,
+                                "tasks": result["tasks"], "executions": result["executions"],
+                                "epoch": event_epoch,
+                            }
                     else:
                         query = args.get("query")
                         if not isinstance(query, str) or len(query.strip()) < 2 or len(query) > 500:
