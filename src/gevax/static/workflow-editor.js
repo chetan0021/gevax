@@ -24,7 +24,7 @@ async function loadRegisteredActions() {
   }
 }
 
-const $ = (selector) => editor.querySelector(selector);
+const $ = (selector) => editor?.querySelector(selector) || document.querySelector(selector);
 const make = (tag, attrs = {}, text = "") => {
   const element = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -62,15 +62,16 @@ function setDirty() {
 }
 
 function setButtons() {
-  $("#workflow-save").disabled = !workflow || !dirty;
-  $("#workflow-validate").disabled = !workflow;
-  $("#workflow-request-approval").disabled = !workflow?.id || dirty || !lastValidation?.valid;
-  const selected = approvals.find((item) => item.id === approvalPicker.value);
-  $("#workflow-approve").disabled = dirty || selected?.status !== "pending";
-  $("#workflow-deny").disabled = dirty || selected?.status !== "pending";
-  $("#workflow-run").disabled = dirty || selected?.status !== "approved";
-  $("#workflow-history").disabled = !workflow?.id;
-  $("#workflow-restore").disabled = !workflow?.id || !$("#workflow-versions").value;
+  const setDisabled = (sel, val) => { const el = $(sel); if (el) el.disabled = val; };
+  setDisabled("#workflow-save", !workflow || !dirty);
+  setDisabled("#workflow-validate", !workflow);
+  setDisabled("#workflow-request-approval", !workflow?.id || dirty || !lastValidation?.valid);
+  const selected = approvals.find((item) => item.id === approvalPicker?.value);
+  setDisabled("#workflow-approve", dirty || selected?.status !== "pending");
+  setDisabled("#workflow-deny", dirty || selected?.status !== "pending");
+  setDisabled("#workflow-run", dirty || selected?.status !== "approved");
+  setDisabled("#workflow-history", !workflow?.id);
+  setDisabled("#workflow-restore", !workflow?.id || !$("#workflow-versions")?.value);
 }
 
 function normalize(row) {
@@ -714,25 +715,25 @@ export function initWorkflowEditor() {
     if (event.target.matches("#workflow-approval-picker")) refreshApprovals().catch((error) => status(error.message, true));
     if (event.target.matches("#workflow-versions")) setButtons();
   });
-  $("#workflow-new").addEventListener("click", () => {
+  $("#workflow-new")?.addEventListener("click", () => {
     workflow = normalize({ name: "New workspace task workflow", description: "", trigger: { type: "manual", description: "Started by the user" }, expected_outputs: ["A persistent task in this workspace"], nodes: [{ key: "create_task", kind: "workspace.task.create", config: { title: "", description: "" } }], connections: [] });
     dirty = true; lastValidation = null; versions = []; approvals = []; renderEditor();
     status("New visual draft. Add a specific task title, then validate and save it.");
   });
-  $("#workflow-load").addEventListener("click", () => picker.value && loadWorkflow(picker.value).catch((error) => status(error.message, true)));
-  $("#workflow-save").addEventListener("click", saveWorkflow);
-  $("#workflow-validate").addEventListener("click", validateWorkflow);
-  $("#workflow-request-approval").addEventListener("click", requestApproval);
-  $("#workflow-approve").addEventListener("click", () => decideApproval("approve"));
-  $("#workflow-deny").addEventListener("click", () => decideApproval("deny"));
-  $("#workflow-run").addEventListener("click", runApproved);
-  $("#workflow-history").addEventListener("click", () => refreshHistory().catch((error) => status(error.message, true)));
-  $("#workflow-restore").addEventListener("click", restoreVersion);
-  $("#editor-add-input").addEventListener("click", addInput);
-  $("#editor-add-task").addEventListener("click", () => addNode("workspace.task.create"));
-  $("#editor-add-slack").addEventListener("click", () => addNode("slack.message.send"));
-  $("#editor-add-condition").addEventListener("click", () => addNode("workflow.condition"));
-  $("#editor-add-edge").addEventListener("click", addEdge);
+  $("#workflow-load")?.addEventListener("click", () => picker?.value && loadWorkflow(picker.value).catch((error) => status(error.message, true)));
+  $("#workflow-save")?.addEventListener("click", saveWorkflow);
+  $("#workflow-validate")?.addEventListener("click", validateWorkflow);
+  $("#workflow-request-approval")?.addEventListener("click", requestApproval);
+  $("#workflow-approve")?.addEventListener("click", () => decideApproval("approve"));
+  $("#workflow-deny")?.addEventListener("click", () => decideApproval("deny"));
+  $("#workflow-run")?.addEventListener("click", runApproved);
+  $("#workflow-history")?.addEventListener("click", () => refreshHistory().catch((error) => status(error.message, true)));
+  $("#workflow-restore")?.addEventListener("click", restoreVersion);
+  $("#editor-add-input")?.addEventListener("click", addInput);
+  $("#editor-add-task")?.addEventListener("click", () => addNode("workspace.task.create"));
+  $("#editor-add-slack")?.addEventListener("click", () => addNode("slack.message.send"));
+  $("#editor-add-condition")?.addEventListener("click", () => addNode("workflow.condition"));
+  $("#editor-add-edge")?.addEventListener("click", addEdge);
   window.addEventListener("gevax:workflow", (event) => {
     workflow = normalize(event.detail);
     dirty = false; lastValidation = { valid: true, issues: [], execution_order: [] };
