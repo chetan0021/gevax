@@ -148,8 +148,10 @@ Conversation turns:
             ),
         )
         models = [self.model]
-        if self.fallback_model and self.fallback_model != self.model:
+        if self.fallback_model and self.fallback_model not in models:
             models.append(self.fallback_model)
+        if self.fallback_model and "gemini-3.5-flash-lite" not in models:
+            models.append("gemini-3.5-flash-lite")
         try:
             for index, model in enumerate(models):
                 try:
@@ -163,11 +165,11 @@ Conversation turns:
                         },
                     )
                 except Exception as exc:
-                    if index == 0 and len(models) > 1 and _is_temporary_provider_error(exc):
+                    if index + 1 < len(models) and _is_temporary_provider_error(exc):
                         logger.warning(
                             "workflow_model_temporarily_unavailable primary=%s fallback=%s error_type=%s",
-                            self.model,
-                            self.fallback_model,
+                            model,
+                            models[index + 1],
                             type(exc).__name__,
                         )
                         continue
