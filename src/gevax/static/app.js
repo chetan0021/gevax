@@ -903,6 +903,20 @@ function openSocket() {
         showWebSources(message);
         voiceBlob?.triggerRipple();
       }
+      if (message.type === "weather_result" && message.data) {
+        const wCard = document.querySelector("#voice-weather-card");
+        if (wCard) {
+          const d = message.data;
+          wCard.replaceChildren();
+          const left = element("div", "weather-neu-left");
+          left.append(element("span", "kpi-label", d.location || "Weather"), element("strong", "weather-neu-temp", `${d.temperature_c ?? "—"}°C`));
+          const right = element("div", "weather-neu-right");
+          right.append(element("span", "", d.condition || ""), element("span", "hint", `Humidity ${d.humidity_percent ?? "—"}% · Wind ${d.wind_speed_kmh ?? "—"} km/h`));
+          wCard.append(left, right);
+          wCard.hidden = false;
+        }
+        voiceBlob?.triggerRipple();
+      }
       if (message.type === "knowledge_sources") {
         if (voiceKnowledgeStatus) voiceKnowledgeStatus.textContent = message.results?.length ? `Retrieved ${message.results.length} workspace passage(s) (click to inspect).` : "No relevant workspace document passages were found.";
         renderKnowledgeSources(voiceKnowledgeSources, message.results);
@@ -1660,8 +1674,31 @@ document.querySelector("#tasks-refresh")?.addEventListener("click", () => {
 });
 document.querySelector("#workflow-history")?.addEventListener("click", () => loadExecutionHistory());
 
+function initLanding() {
+  const landing = document.querySelector("#gevax-landing");
+  if (!landing) return;
+  const logoMount = document.querySelector("#landing-logo");
+  if (logoMount) logoMount.innerHTML = getLogo("gevax", 26);
+
+  if (sessionStorage.getItem("gevax:entered") === "1" || location.hash) {
+    landing.hidden = true;
+  }
+
+  const enter = (targetView) => {
+    sessionStorage.setItem("gevax:entered", "1");
+    landing.hidden = true;
+    navigateTo(targetView || "voice");
+  };
+
+  document.querySelector("#landing-try-voice")?.addEventListener("click", () => enter("voice"));
+  document.querySelector("#landing-cta-voice")?.addEventListener("click", () => enter("voice"));
+  document.querySelector("#landing-enter-overview")?.addEventListener("click", () => enter("dashboard"));
+  document.querySelector("#landing-cta-workflows")?.addEventListener("click", () => enter("workflows"));
+}
+
 // Startup Initialization
 document.addEventListener("DOMContentLoaded", async () => {
+  initLanding();
   initNavigation();
   initOnboarding();
   const kmapMount = document.querySelector("#kmap-mount");

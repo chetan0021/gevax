@@ -10,6 +10,53 @@
 </head>
 
 <body>
+  <!-- Subtle Ambient Depth Shapes (for glassmorphic/neumorphic refraction) -->
+  <div class="ambient-orbs" aria-hidden="true">
+    <span class="orb orb-blue"></span>
+    <span class="orb orb-amber"></span>
+    <span class="orb orb-cyan"></span>
+  </div>
+
+  <!-- Pitch-Black Editorial Landing Entry -->
+  <section id="gevax-landing" class="landing-screen" aria-label="Welcome to GEVAX">
+    <div class="landing-nav">
+      <div class="landing-brand">
+        <span id="landing-logo"></span>
+        <span>GEVAX</span>
+      </div>
+      <div class="landing-nav-actions">
+        <button type="button" class="btn secondary btn-sm" id="landing-enter-overview">Open Overview</button>
+        <button type="button" class="btn primary btn-sm" id="landing-try-voice">Try Voice Demo →</button>
+      </div>
+    </div>
+    <div class="landing-hero">
+      <span class="landing-kicker">ENTERPRISE VOICE-TO-EXECUTION PLATFORM</span>
+      <h2 class="landing-headline">From spoken intent<br />to verified execution.</h2>
+      <p class="landing-sub">Multilingual Gemini Live voice intelligence, grounded PGVector knowledge maps, and approval-gated workflow automation.</p>
+      <div class="landing-cta-row">
+        <button type="button" class="btn primary" id="landing-cta-voice">Try Voice Assistant →</button>
+        <button type="button" class="btn secondary" id="landing-cta-workflows">Explore Workflows</button>
+      </div>
+      <div class="landing-pillars">
+        <div class="card landing-pillar">
+          <span class="kpi-label">PS1 · Knowledge</span>
+          <h4>Live Knowledge Maps</h4>
+          <p class="hint">English, Hindi &amp; Hinglish SOP retrieval with progressive SVG mind maps and citations.</p>
+        </div>
+        <div class="card landing-pillar">
+          <span class="kpi-label">PS2 · Automation</span>
+          <h4>Approval-Gated DAGs</h4>
+          <p class="hint">Voice-to-workflow orchestration with separation of duties and idempotent execution.</p>
+        </div>
+        <div class="card landing-pillar">
+          <span class="kpi-label">PS3 · Frontline</span>
+          <h4>Isolated Case Handoff</h4>
+          <p class="hint">Workspace-scoped frontline cases, tasks, and supervisor escalations.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div class="app-shell">
     <!-- Enterprise Sidebar -->
     <aside class="app-sidebar" id="app-sidebar" aria-label="Workspace Sidebar">
@@ -160,6 +207,7 @@
             <p id="error" class="alert error" hidden></p>
 
             <div class="web-context">
+              <div id="voice-weather-card" class="weather-neu-card" hidden></div>
               <p id="web-info-status" class="hint"></p>
               <ul id="web-info-sources" class="web-sources"></ul>
               <p id="voice-knowledge-status" class="hint"></p>
