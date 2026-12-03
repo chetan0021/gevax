@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: gevax
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: uvicorn gevax.main:app --app-dir src --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: GEVAX_ENV
+        value: development
+      - key: GEVAX_SINGLE_USER_MODE
+        value: "true"
+      - key: GEVAX_GEMINI_LIVE_MODEL
+        value: gemini-3.8-live
+      - key: GEVAX_SEARCH_ENABLED
+        value: "true"
+      - key: GEVAX_DATABASE_URL
+        sync: false
+      - key: GEVAX_AUTH_SECRET
+        sync: false
+      - key: GEVAX_GEMINI_API_KEY
+        sync: false
+      - key: GEVAX_TAVILY_API_KEY
+        sync: false
+      - key: GEVAX_SLACK_WEBHOOK_URL
+        sync: false
