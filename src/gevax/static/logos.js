@@ -125,27 +125,16 @@ export function getLogo(providerKey, size = 24) {
 
   return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="GEVAX">
     <defs>
-      <linearGradient id="gevax-top" x1="16" y1="4" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#EA4335"/>
-        <stop offset="100%" stop-color="#A855F7"/>
-      </linearGradient>
-      <linearGradient id="gevax-right" x1="28" y1="16" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#4285F4"/>
-        <stop offset="100%" stop-color="#6366F1"/>
-      </linearGradient>
-      <linearGradient id="gevax-bottom" x1="16" y1="28" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#34A853"/>
-        <stop offset="100%" stop-color="#06B6D4"/>
-      </linearGradient>
-      <linearGradient id="gevax-left" x1="4" y1="16" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#FBBC05"/>
-        <stop offset="100%" stop-color="#F97316"/>
+      <linearGradient id="gevax-arc" x1="6" y1="6" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="55%" stop-color="#06B6D4"/>
+        <stop offset="100%" stop-color="#3B82F6"/>
       </linearGradient>
     </defs>
-    <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="rgba(14,14,22,0.9)" stroke="rgba(255,255,255,0.14)"/>
-    <path d="M16 4.5C16.8 11.2 20.8 15.2 27.5 16C20.8 16.8 16.8 20.8 16 27.5C15.2 20.8 11.2 16.8 4.5 16C11.2 15.2 15.2 11.2 16 4.5Z" fill="url(#gevax-right)"/>
-    <path d="M16 4.5C16.8 11.2 20.8 15.2 27.5 16H16V4.5Z" fill="url(#gevax-top)" opacity="0.9"/>
-    <path d="M16 27.5C15.2 20.8 11.2 16.8 4.5 16H16V27.5Z" fill="url(#gevax-bottom)" opacity="0.9"/>
-    <path d="M4.5 16C11.2 15.2 15.2 11.2 16 4.5V16H4.5Z" fill="url(#gevax-left)" opacity="0.92"/>
+    <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="9" fill="#09090D" stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>
+    <path d="M22.2 10.6A8.4 8.4 0 1 0 24.4 16H16.8" stroke="url(#gevax-arc)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="16" cy="16" r="2.2" fill="#FFFFFF"/>
+    <circle cx="24.2" cy="16" r="1.8" fill="#06B6D4"/>
+    <circle cx="22.2" cy="10.6" r="1.5" fill="#3B82F6"/>
   </svg>`;
 }
