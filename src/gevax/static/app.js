@@ -1,6 +1,7 @@
 import { VoiceBlob } from "./voice-blob.js";
 import { WorkspacePlanner } from "./workspace-planner.js";
 import { WorkflowCanvas } from "./workflow-canvas.js";
+import { KnowledgeMap } from "./knowledge-map.js";
 import { getLogo } from "./logos.js";
 import { initWorkflowEditor } from "./workflow-editor.js";
 
@@ -57,6 +58,9 @@ let workflowVoiceTranscriptAvailable = false;
 let voiceBlob = null;
 let workflowCanvas = null;
 let workspacePlanner = null;
+let knowledgeMap = null;
+let latestKnowledgeMap = null;
+let latestKnowledgeQuery = "";
 
 function showError(message) {
   if (!errorLabel) return;
@@ -912,6 +916,15 @@ function openSocket() {
         }
         voiceBlob?.triggerRipple();
       }
+      if (message.type === "knowledge_map" && message.map) {
+        latestKnowledgeMap = message.map;
+        latestKnowledgeQuery = message.map.query || "";
+        const vizBtn = document.querySelector("#voice-visualize-knowledge");
+        if (vizBtn) vizBtn.disabled = false;
+        if (knowledgeMap) knowledgeMap.setGraph(message.map, { progressive: true });
+        const statusEl = document.querySelector("#kmap-status");
+        if (statusEl) statusEl.textContent = message.map.status === "ready" ? "Synced with Voice" : "Insufficient Evidence";
+      }
       if (message.type === "workspace_created" && message.workspace) {
         voiceBlob?.triggerRipple();
         await loadWorkspaces();
@@ -920,6 +933,9 @@ function openSocket() {
       }
       if (message.type === "transcript") {
         setPartial(message.role, message.text, message.final);
+        if (message.role === "assistant" && message.text && knowledgeMap) {
+          knowledgeMap.highlightFromTranscript(message.text);
+        }
         if (workflowVoiceButton && sessionId) {
           workflowVoiceTranscriptAvailable = true;
           workflowVoiceButton.disabled = false;
@@ -929,11 +945,13 @@ function openSocket() {
       }
       if (message.type === "interrupted") {
         clearPlayback();
+        knowledgeMap?.clearVoiceHighlight();
         setStatus("Listening · GEVAX stopped", "live");
       }
       if (message.type === "turn_complete") {
         commitPartial("user");
         commitPartial("assistant");
+        knowledgeMap?.clearVoiceHighlight();
         firstAudioAt = 0;
         window.turnStartedAt = 0;
         setStatus("Listening · speak naturally", "live");
@@ -1184,8 +1202,54 @@ function initNavigation() {
   document.querySelectorAll("[data-workflow-tab]").forEach((btn) => {
     btn.addEventListener("click", () => setWorkflowTab(btn.dataset.workflowTab));
   });
+function setKnowledgeTab(tabName) {
+  document.querySelectorAll("[data-knowledge-tab]").forEach((btn) => {
+    const active = btn.dataset.knowledgeTab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  for (const name of ["documents", "search", "mindmaps", "sources"]) {
+    const panel = document.querySelector(`#knowledge-tab-${name}`);
+    if (panel) panel.hidden = name !== tabName;
+  }
+  if (tabName === "mindmaps") void loadSavedKnowledgeMaps();
+}
+
+async function loadSavedKnowledgeMaps() {
+  const listEl = document.querySelector("#kmap-saved-list");
+  if (!listEl) return;
+  try {
+    const maps = await requestIntegration("/v1/knowledge/maps");
+    listEl.replaceChildren();
+    if (!maps.length) {
+      listEl.append(element("p", "hint", "No knowledge maps generated in this workspace yet."));
+      return;
+    }
+    for (const m of maps) {
+      const row = element("div", "dash-row");
+      const left = document.createElement("div");
+      const title = element("strong", "", m.title || m.central_topic || "Knowledge Map");
+      const meta = element("p", "hint", `${m.sources?.length || 0} source(s) · ${m.nodes?.length || 0} nodes · ${m.created_at ? new Date(m.created_at).toLocaleString() : ""}`);
+      left.append(title, meta);
+      const openBtn = element("button", "btn secondary btn-sm", "Open");
+      openBtn.type = "button";
+      openBtn.addEventListener("click", () => {
+        latestKnowledgeMap = m;
+        if (knowledgeMap) knowledgeMap.setGraph(m, { progressive: true });
+      });
+      row.append(left, openBtn);
+      listEl.append(row);
+    }
+  } catch (err) {
+    listEl.replaceChildren(element("p", "hint", err.message));
+  }
+}
+
   document.querySelectorAll("[data-frontline-tab]").forEach((btn) => {
     btn.addEventListener("click", () => setFrontlineTab(btn.dataset.frontlineTab));
+  });
+  document.querySelectorAll("[data-knowledge-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setKnowledgeTab(btn.dataset.knowledgeTab));
   });
 
   const sidebar = document.querySelector("#app-sidebar");
@@ -1263,6 +1327,43 @@ function initOnboarding() {
 // Event Listeners
 if (startButton) startButton.addEventListener("click", startSession);
 if (stopButton) stopButton.addEventListener("click", stopSession);
+
+document.querySelector("#voice-visualize-knowledge")?.addEventListener("click", async () => {
+  navigateTo("knowledge");
+  setKnowledgeTab("mindmaps");
+  if (latestKnowledgeMap && knowledgeMap) {
+    knowledgeMap.setGraph(latestKnowledgeMap, { progressive: true });
+  } else if (latestKnowledgeQuery) {
+    const qInput = document.querySelector("#kmap-query");
+    if (qInput) qInput.value = latestKnowledgeQuery;
+    document.querySelector("#kmap-generate")?.click();
+  }
+});
+
+document.querySelector("#kmap-generate")?.addEventListener("click", async () => {
+  const q = document.querySelector("#kmap-query")?.value?.trim();
+  const statusEl = document.querySelector("#kmap-status");
+  if (!q) {
+    if (statusEl) statusEl.textContent = "Enter a topic or question first.";
+    return;
+  }
+  if (statusEl) statusEl.textContent = "Generating…";
+  try {
+    const graph = await requestIntegration("/v1/knowledge/maps/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q }),
+    });
+    latestKnowledgeMap = graph;
+    if (knowledgeMap) knowledgeMap.setGraph(graph, { progressive: true });
+    if (statusEl) statusEl.textContent = graph.status === "ready" ? "Ready" : "Insufficient Evidence";
+    await loadSavedKnowledgeMaps();
+  } catch (err) {
+    if (statusEl) statusEl.textContent = err.message;
+  }
+});
+
+document.querySelector("#kmap-refresh")?.addEventListener("click", () => loadSavedKnowledgeMaps());
 
 document.querySelector("#voice-handoff-workflow")?.addEventListener("click", () => {
   navigateTo("workflows");
@@ -1563,6 +1664,9 @@ document.querySelector("#workflow-history")?.addEventListener("click", () => loa
 document.addEventListener("DOMContentLoaded", async () => {
   initNavigation();
   initOnboarding();
+  const kmapMount = document.querySelector("#kmap-mount");
+  const kmapInspector = document.querySelector("#kmap-inspector");
+  if (kmapMount) knowledgeMap = new KnowledgeMap(kmapMount, kmapInspector);
   await refreshAllWorkspaceViews();
   await loadFrontlineCases();
   initWorkflowEditor();

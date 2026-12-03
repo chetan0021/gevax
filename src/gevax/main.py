@@ -2158,3 +2158,66 @@ def escalate_frontline_case(
     session.commit()
     updated = {item["id"]: item for item in _collect_cases(session, principal.workspace_id)}[case_id]
     return updated
+
+
+# --- Live Knowledge Mapping (PS1 Explainability, zero DB migration) ---
+
+class KnowledgeMapGenerateRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=500)
+
+
+@app.get("/v1/knowledge/maps", tags=["knowledge"])
+def list_knowledge_maps(
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    rows = session.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.workspace_id == principal.workspace_id,
+            AuditEvent.resource_type == "knowledge_map",
+            AuditEvent.action == "knowledge.map.created",
+        )
+        .order_by(AuditEvent.created_at.desc())
+        .limit(20)
+    ).all()
+    return [dict(row.details_json or {}) for row in rows if row.details_json]
+
+
+@app.post("/v1/knowledge/maps/generate", status_code=201, tags=["knowledge"])
+def generate_knowledge_map_route(
+    data: KnowledgeMapGenerateRequest,
+    request: Request,
+    principal: Principal = Depends(current_principal),
+    session: Session = Depends(get_session),
+):
+    from gevax.knowledge_map import build_knowledge_map
+
+    try:
+        hits = retrieve_knowledge(
+            session,
+            principal.workspace_id,
+            data.query,
+            limit=6,
+            embedder=request.app.state.knowledge_embedder,
+        )
+    except EmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SQLAlchemyError:
+        session.rollback()
+        raise knowledge_schema_unavailable() from None
+
+    hit_dicts = [
+        {
+            "title": h.title,
+            "reference": h.reference,
+            "score": round(h.score, 4),
+            "content": h.content,
+        }
+        for h in hits
+    ]
+    graph = build_knowledge_map(data.query, hit_dicts)
+    payload = graph.model_dump(mode="json")
+    audit(session, principal, "knowledge.map.created", "knowledge_map", graph.id, payload)
+    session.commit()
+    return payload

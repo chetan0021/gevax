@@ -263,7 +263,7 @@ class GeminiLiveGateway:
             })
         declarations.append({
             "name": "search_knowledge",
-            "description": "Find relevant passages in the current workspace's uploaded documents for answering a question or preparing a workflow draft.",
+            "description": "Find relevant passages in the current workspace's uploaded documents for answering a question, building a mind map / knowledge map, or preparing a workflow draft.",
             "behavior": "NON_BLOCKING",
             "parameters_json_schema": {
                 "type": "object",

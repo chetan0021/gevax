@@ -172,6 +172,7 @@
               <h3>Live Session Transcript</h3>
               <div class="toolbar-row" style="margin-top:0;">
                 <span id="session-label" class="badge">No active session</span>
+                <button type="button" id="voice-visualize-knowledge" class="btn secondary btn-sm" disabled>Visualize Knowledge</button>
                 <button type="button" id="voice-handoff-workflow" class="btn secondary btn-sm" disabled>Draft Workflow</button>
               </div>
             </div>
@@ -422,40 +423,92 @@
           <div id="integrations-list" class="marketplace-grid"></div>
         </section>
 
-        <!-- 6. Knowledge Base View -->
+        <!-- 6. Knowledge Base & Live Knowledge Mapping View -->
         <section id="view-knowledge" class="view-section">
-          <div class="section-header">
-            <h2>Workspace Knowledge Base</h2>
-            <p class="lede">Upload supported documents (.pdf, .docx, .txt, .md) for grounded voice and workflow
-              retrieval.</p>
+          <div class="section-header overview-header-row">
+            <div>
+              <h2>Workspace Knowledge Base</h2>
+              <p class="lede">Grounded enterprise documents, semantic search, citations, and progressive Mind Maps.</p>
+            </div>
+            <div class="subtab-bar" role="tablist" aria-label="Knowledge views">
+              <button type="button" class="subtab-btn active" data-knowledge-tab="documents" role="tab" aria-selected="true">Documents</button>
+              <button type="button" class="subtab-btn" data-knowledge-tab="search" role="tab" aria-selected="false">Search</button>
+              <button type="button" class="subtab-btn" data-knowledge-tab="mindmaps" role="tab" aria-selected="false">Mind Maps</button>
+              <button type="button" class="subtab-btn" data-knowledge-tab="sources" role="tab" aria-selected="false">Sources</button>
+            </div>
           </div>
 
-          <div class="card" aria-label="Visual workflow editor">
-            <div class="conversation-heading">
-              <h3>Upload &amp; Manage Documents</h3>
-              <button id="knowledge-refresh" class="btn secondary">Refresh List</button>
+          <div id="knowledge-tab-documents" class="subtab-panel active">
+            <div class="card" aria-label="Knowledge Documents">
+              <div class="conversation-heading">
+                <h3>Upload &amp; Manage Documents</h3>
+                <button id="knowledge-refresh" class="btn secondary">Refresh List</button>
+              </div>
+              <div class="toolbar-row">
+                <input id="knowledge-title" type="text" class="form-input" placeholder="Document title (optional)"
+                  style="flex: 1;" />
+                <input id="knowledge-file" type="file" class="form-input" accept=".pdf,.docx,.txt,.md" />
+                <button id="knowledge-upload" class="btn primary">Upload &amp; Index</button>
+              </div>
+              <p id="knowledge-status" class="hint" style="margin-top: 10px;">Loading documents…</p>
+              <ul id="knowledge-documents" class="kb-doc-list"></ul>
             </div>
-            <div class="toolbar-row">
-              <input id="knowledge-title" type="text" class="form-input" placeholder="Document title (optional)"
-                style="flex: 1;" />
-              <input id="knowledge-file" type="file" class="form-input" accept=".pdf,.docx,.txt,.md" />
-              <button id="knowledge-upload" class="btn primary">Upload &amp; Index</button>
-            </div>
-            <p id="knowledge-status" class="hint" style="margin-top: 10px;">Loading documents…</p>
-            <ul id="knowledge-documents" class="kb-doc-list"></ul>
           </div>
 
-          <div class="card" aria-label="Visual workflow editor">
-            <div class="conversation-heading">
-              <h3>Search Workspace Knowledge</h3>
+          <div id="knowledge-tab-search" class="subtab-panel" hidden>
+            <div class="card" aria-label="Knowledge Search">
+              <div class="conversation-heading">
+                <h3>Search Workspace Knowledge</h3>
+              </div>
+              <div class="toolbar-row">
+                <input id="knowledge-query" type="text" class="form-input"
+                  placeholder="Ask a question about uploaded policies or docs..." style="flex: 1;" />
+                <button id="knowledge-search" class="btn secondary">Search</button>
+              </div>
+              <p id="knowledge-search-status" class="hint" style="margin-top: 8px;"></p>
+              <ul id="knowledge-search-results" class="knowledge-sources" style="margin-top: 12px;"></ul>
             </div>
-            <div class="toolbar-row">
-              <input id="knowledge-query" type="text" class="form-input"
-                placeholder="Ask a question about uploaded policies or docs..." style="flex: 1;" />
-              <button id="knowledge-search" class="btn secondary">Search</button>
+          </div>
+
+          <div id="knowledge-tab-mindmaps" class="subtab-panel" hidden>
+            <div class="card" aria-label="Live Knowledge Mapping">
+              <div class="conversation-heading">
+                <h3>Live Knowledge Mapping</h3>
+                <span id="kmap-status" class="badge">Ready</span>
+              </div>
+              <p class="hint" style="margin-top: 4px;">Progressive evidence-grounded mind map synchronized with retrieved SOPs and Voice Assistant explanations.</p>
+              <div class="toolbar-row" style="margin-top: 10px;">
+                <input id="kmap-query" type="text" class="form-input" style="flex: 1;"
+                  placeholder="e.g. Explain why a machine might overheat and show maintenance procedures" />
+                <button id="kmap-generate" type="button" class="btn primary">Generate Mind Map</button>
+              </div>
+              <div class="kmap-studio-grid" style="margin-top: 14px;">
+                <div id="kmap-mount" class="kmap-mount"></div>
+                <aside id="kmap-inspector" class="dag-inspector">
+                  <h4>Concept Inspector</h4>
+                  <p class="hint">Select any concept or source node to inspect citations and evidence status.</p>
+                </aside>
+              </div>
             </div>
-            <p id="knowledge-search-status" class="hint" style="margin-top: 8px;"></p>
-            <ul id="knowledge-search-results" class="knowledge-sources" style="margin-top: 12px;"></ul>
+            <div class="card" aria-label="Saved Workspace Mind Maps">
+              <div class="conversation-heading">
+                <h3>Workspace Mind Maps</h3>
+                <button id="kmap-refresh" type="button" class="btn secondary btn-sm">Refresh</button>
+              </div>
+              <div id="kmap-saved-list" class="dash-list" style="margin-top: 10px;">
+                <p class="hint">No knowledge maps generated in this workspace yet.</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="knowledge-tab-sources" class="subtab-panel" hidden>
+            <div class="card" aria-label="Retrieved Sources">
+              <h3>Grounded Sources &amp; Citations</h3>
+              <p class="hint" style="margin-top: 6px;">Sources used in recent voice explanations and knowledge maps.</p>
+              <div id="knowledge-sources-summary" class="dash-list" style="margin-top: 12px;">
+                <p class="hint">Run a voice query or knowledge search to inspect source citations here.</p>
+              </div>
+            </div>
           </div>
         </section>
 

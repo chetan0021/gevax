@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from gevax.db import get_session
 from gevax.embeddings import EmbeddingError
+from gevax.knowledge_map import build_knowledge_map
 from gevax.knowledge_service import retrieve_knowledge
 from gevax.models import Execution, VoiceSession, Workflow, WorkspaceTask
 from gevax.security import Principal, current_principal
@@ -382,6 +383,14 @@ async def live_voice(
                 if ui_message is None:
                     ui_message = {"type": "lookup_status", "lookup": name, "status": "unavailable", "message": result["error"], "epoch": event_epoch}
                 await websocket.send_json(ui_message)
+                if name == "search_knowledge" and isinstance(result, dict) and result.get("results"):
+                    try:
+                        kmap = build_knowledge_map(str(args.get("query") or ""), result["results"])
+                        await websocket.send_json(
+                            {"type": "knowledge_map", "map": kmap.model_dump(mode="json"), "epoch": event_epoch}
+                        )
+                    except Exception:  # noqa: BLE001 - map generation must never break voice
+                        logger.debug("voice_knowledge_map_skipped")
 
             async def relay_provider_events() -> None:
                 nonlocal lookup_epoch
