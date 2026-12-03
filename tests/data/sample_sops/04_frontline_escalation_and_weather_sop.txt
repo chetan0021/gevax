@@ -1,0 +1,12 @@
+[SYNTHETIC TEST FIXTURE - FOR GEVAX VOICE & KNOWLEDGE EVALUATION]
+
+Title: Frontline Customer & Priority-1 Escalation Guide (SOP-OPS-405)
+Applies to: Frontline Support & Field Coordinators
+
+1. Priority-1 (P1) Incident Escalation:
+   - A P1 incident is any complete service outage, safety hazard, or critical valve/pump failure affecting production.
+   - Escalate P1 incidents within 15 minutes by creating a workspace task and sending an approved Slack alert to the operations channel.
+
+2. Outdoor Inspection Weather Rule:
+   - Outdoor valve, rooftop, or substation inspections must be postponed if heavy rain, lightning, or wind gusts above 45 km/h are forecast.
+   - Always check current local weather before dispatching a field technician.

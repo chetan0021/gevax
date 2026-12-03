@@ -1,0 +1,15 @@
+[SYNTHETIC TEST FIXTURE - FOR GEVAX VOICE & KNOWLEDGE EVALUATION]
+
+Title: Equipment Vibration & Fire Safety Emergency SOP (SOP-SAF-204)
+Applies to: All Operations & Frontline Staff
+
+1. Abnormal Machine / Compressor Vibration:
+   - If a compressor, pump, or motor shows abnormal vibration (> 7.1 mm/s RMS or audible knocking):
+     a) Shut down the main power switch immediately.
+     b) Stay clear of rotating couplings and wait for full spin-down.
+     c) Log a high-priority inspection task in GEVAX and notify the shift supervisor.
+
+2. Fire Evacuation & Assembly Point:
+   - During a fire alarm or smoke event, employees must use the East Exit stairwell.
+   - Never use elevators during an evacuation.
+   - Assemble outside at the marked North-East Assembly Point (Zone B) for headcount.

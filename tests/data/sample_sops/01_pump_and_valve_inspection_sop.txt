@@ -1,0 +1,16 @@
+[SYNTHETIC TEST FIXTURE - FOR GEVAX VOICE & KNOWLEDGE EVALUATION]
+
+Title: Pump & Urgent Valve Inspection SOP (SOP-ENG-101)
+Applies to: Industrial Field & Plant Operations
+
+1. Routine Pump Check:
+   - Inspect suction and discharge pressure gauges (normal range: 45–65 PSI).
+   - Check mechanical seal housing for drips; more than 3 drops per minute requires maintenance logging.
+   - Verify motor bearing temperature is below 75°C.
+
+2. Urgent Valve Inspection Procedure:
+   - Triggered when pressure exceeds 70 PSI, valve stem leaks, or abnormal rattling/vibration occurs.
+   - Step 1: Isolate the bypass line and close the upstream main isolation valve slowly to prevent water hammer.
+   - Step 2: Tag the valve with an "OUT OF SERVICE - URGENT INSPECTION" lockout tag.
+   - Step 3: Create an Urgent Valve Inspection workspace task and notify the plant shift supervisor.
+   - Step 4: Do not reopen the valve until pressure-test sign-off is recorded by a certified technician.
