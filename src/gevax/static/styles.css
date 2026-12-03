@@ -1640,3 +1640,64 @@ input:focus, textarea:focus, select:focus {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Compact Collapsible Citations & Scrollable Transcript */
+.web-context {
+  margin-top: 12px;
+  max-height: 150px;
+  overflow-y: auto;
+  width: 100%;
+  text-align: left;
+}
+
+.web-sources,
+.knowledge-sources {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.source-pill-item {
+  max-width: 100%;
+}
+
+.source-pill {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-recessed);
+}
+
+.source-pill summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-weight: 500;
+  list-style: none;
+}
+
+.source-pill summary a {
+  color: var(--accent-teal);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.source-pill p {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.conversation-stream {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}

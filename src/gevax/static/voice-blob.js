@@ -12,6 +12,8 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uBass;    // 0..1 smoothed low-frequency energy
   uniform float uMid;     // 0..1 smoothed vocal-mid energy
   uniform float uTreble;  // 0..1 smoothed high-frequency energy
+  uniform float uRipple;  // 0..1 water-drop concentric wave intensity
+  uniform vec3 uRippleOrigin; // surface drop origin
 
   varying vec3 vNormal;
   varying vec3 vViewDir;
@@ -76,17 +78,24 @@ const VERTEX_SHADER = /* glsl */ `
     float fold2 = cos(p.z * 1.9 - p.y * 1.7 + warp2 * 2.0 - t * 0.50);
     float trebleRipple = snoise(p * 1.45 + vec3(0.0, t * 0.6, 0.0)) * (0.12 + uTreble * 0.35);
 
+    // Water-drop concentric rings (stone dropped on water) during processing/state transitions
+    float dropDist = distance(normalize(p), normalize(uRippleOrigin));
+    float ringSpeed = t * 5.4;
+    float waterWave = sin(dropDist * 16.0 - ringSpeed) * exp(-dropDist * 1.35);
+    float processingRipple = (uState > 2.5 && uState < 3.5) ? 0.42 : 0.0;
+    float rippleAmp = max(uRipple, processingRipple);
+
     float raw = fold1 * (0.55 + uBass * 0.25) + fold2 * (0.45 + uMid * 0.25) + trebleRipple;
 
     float baseAmp =
       uState < 0.5 ? 0.08 :
-      uState < 1.5 ? 0.22 :
-      uState < 2.5 ? 0.26 :
-      uState < 3.5 ? 0.30 :
+      uState < 1.5 ? 0.20 :
+      uState < 2.5 ? 0.24 :
+      uState < 3.5 ? 0.26 :
       uState < 4.5 ? (0.24 + uBass * 0.16 + uMid * 0.14) :
-                     0.28;
+                     0.26;
 
-    return raw * baseAmp;
+    return raw * baseAmp + waterWave * rippleAmp * 0.22;
   }
 
   void main() {
@@ -136,8 +145,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Deep valley shadows -> vivid jewel ridges
     float ridge = smoothstep(-0.26, 0.26, vDisp);
 
-    // Deep, dark, saturated Gemini jewel palette (NO silver/grey washout)
-    vec3 cPitchBlack   = vec3(0.005, 0.004, 0.015);
+    // Deep, dark obsidian base + saturated Gemini jewel palette
+    vec3 cPitchBlack   = vec3(0.002, 0.002, 0.006);
     vec3 cGeminiBlue   = vec3(0.060, 0.260, 0.920);
     vec3 cGeminiViolet = vec3(0.320, 0.060, 0.780);
     vec3 cGeminiRed    = vec3(0.780, 0.090, 0.220);
@@ -163,32 +172,37 @@ const FRAGMENT_SHADER = /* glsl */ `
     geminiColor = mix(geminiColor / wSum, cGeminiViolet, 0.32 + 0.16 * sin(t + N.y * 2.0));
 
     // Pitch-black obsidian valleys -> deep glowing Gemini jelly on ridges
-    vec3 base = mix(cPitchBlack, geminiColor * 0.78, 0.10 + 0.85 * ridge);
+    vec3 base = mix(cPitchBlack, geminiColor * 0.62, 0.06 + 0.78 * ridge);
 
     // Subtle music-visualizer energy glow (no harsh flashing)
     float voiceEnergy = clamp(uBass * 0.45 + uMid * 0.45 + uTreble * 0.30, 0.0, 1.0);
-    float glow = 0.85 + voiceEnergy * 0.45;
+    float glow = 0.80 + voiceEnergy * 0.50;
 
-    // Dark moody lighting + crisp wet-jelly glossy shine (NO broad silver wash)
-    vec3 L1 = normalize(vec3(-0.55, 0.72, 0.75));
+    // Dark moody lighting + crisp liquid-glass glossy shine
+    vec3 L1 = normalize(vec3(-0.55, 0.78, 0.75));
     vec3 H1 = normalize(L1 + V);
     float diff1 = max(dot(N, L1), 0.0);
-    float spec1 = pow(max(dot(N, H1), 0.0), 110.0);   // tight, sharp wet shine
-    float rimSpec = pow(max(dot(N, H1), 0.0), 32.0);
+    float spec1 = pow(max(dot(N, H1), 0.0), 140.0);   // razor-sharp wet clearcoat
+    float rimSpec = pow(max(dot(N, H1), 0.0), 36.0);
 
-    vec3 L2 = normalize(vec3(0.65, -0.50, 0.45));
+    vec3 L2 = normalize(vec3(0.68, -0.45, 0.50));
     vec3 H2 = normalize(L2 + V);
-    float spec2 = pow(max(dot(N, H2), 0.0), 72.0);
+    float spec2 = pow(max(dot(N, H2), 0.0), 84.0);
 
-    vec3 color = base * (0.22 + 0.72 * diff1) * glow;
+    vec3 L3 = normalize(vec3(0.0, 0.92, 0.38));
+    vec3 H3 = normalize(L3 + V);
+    float spec3 = pow(max(dot(N, H3), 0.0), 96.0);
 
-    // Tinted jewel specular + pinpoint glossy gleam (keeps dark colors rich & shining)
-    color += geminiColor * rimSpec * 0.32;
-    color += mix(geminiColor, vec3(1.0), 0.65) * spec1 * 0.95;
-    color += mix(cGeminiTeal, cGeminiViolet, 0.5) * spec2 * 0.48;
+    vec3 color = base * (0.16 + 0.68 * diff1) * glow;
+
+    // Tinted jewel specular + pinpoint glossy gleam
+    color += geminiColor * rimSpec * 0.36;
+    color += mix(geminiColor, vec3(1.0), 0.80) * spec1 * 1.45;
+    color += mix(cGeminiTeal, cGeminiViolet, 0.5) * spec2 * 0.68;
+    color += vec3(0.75, 0.88, 1.0) * spec3 * 0.55;
 
     // Iridescent Fresnel rim glow
-    color += geminiColor * fresnel * (0.72 + voiceEnergy * 0.55);
+    color += geminiColor * fresnel * (0.88 + voiceEnergy * 0.60);
 
     if (uState < 0.5) {
       color = mix(cPitchBlack, vec3(0.12, 0.08, 0.28), fresnel * 0.65) + vec3(0.3) * spec1 * 0.4;
@@ -212,6 +226,7 @@ export class VoiceBlob {
     this.mid = 0.0;
     this.treble = 0.0;
     this.wavePhase = 0.0;
+    this.rippleEnergy = 0.0;
     this.animationId = null;
 
     this._init();
@@ -252,6 +267,8 @@ export class VoiceBlob {
         uBass: { value: 0.0 },
         uMid: { value: 0.0 },
         uTreble: { value: 0.0 },
+        uRipple: { value: 0.0 },
+        uRippleOrigin: { value: new THREE.Vector3(0.0, 0.65, 0.76) },
       };
 
       this.material = new THREE.ShaderMaterial({
@@ -328,12 +345,14 @@ export class VoiceBlob {
       0.75;
 
     this.wavePhase += delta * baseSpeed;
+    this.rippleEnergy = Math.max(0.0, this.rippleEnergy - delta * 0.45);
 
     if (this.uniforms) {
       this.uniforms.uPhase.value = this.wavePhase;
       this.uniforms.uBass.value = this.bass;
       this.uniforms.uMid.value = this.mid;
       this.uniforms.uTreble.value = this.treble;
+      this.uniforms.uRipple.value = this.rippleEnergy;
     }
 
     if (this.mesh) {
@@ -346,8 +365,20 @@ export class VoiceBlob {
     this.renderer?.render(this.scene, this.camera);
   }
 
+  triggerRipple() {
+    this.rippleEnergy = 1.0;
+    if (this.uniforms?.uRippleOrigin) {
+      const theta = Math.random() * Math.PI * 2;
+      this.uniforms.uRippleOrigin.value.set(Math.cos(theta) * 0.6, 0.55, Math.sin(theta) * 0.6);
+    }
+  }
+
   setState(stateName) {
+    const prev = this.state;
     this.state = stateName;
+    if (prev !== stateName && (stateName === "processing" || stateName === "listening")) {
+      this.triggerRipple();
+    }
     const MAP = {
       disconnected: 0.0,
       idle: 1.0,

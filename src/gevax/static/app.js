@@ -52,7 +52,7 @@ let shouldReconnect = false;
 let reconnectCount = 0;
 let reconnectTimer = null;
 let firstAudioAt = 0;
-let partialMessage = null;
+const partialMessages = { user: null, assistant: null };
 let workflowVoiceTranscriptAvailable = false;
 let voiceBlob = null;
 let workflowCanvas = null;
@@ -175,43 +175,60 @@ function showWebSources(message) {
     ? "Google Search grounding"
     : "Live web search";
   webInfoStatus.textContent = sources.length
-    ? `${provider} · Search: “${String(message.query || "").slice(0, 180)}”. Verify details below.`
+    ? `${provider} · “${String(message.query || "").slice(0, 120)}” (${sources.length} sources — click to inspect)`
     : `${provider} returned no linkable sources for this question.`;
-  for (const source of sources) {
+  for (const source of sources.slice(0, 6)) {
     const href = safeHttpUrl(source.url);
     if (!href) continue;
     const item = document.createElement("li");
+    item.className = "source-pill-item";
+    const details = document.createElement("details");
+    details.className = "source-pill";
+    const summary = document.createElement("summary");
+    const titleSpan = document.createElement("span");
+    titleSpan.textContent = String(source.title || href).slice(0, 90);
     const link = document.createElement("a");
     link.href = href;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = String(source.title || href).slice(0, 240);
-    item.append(link);
-    if (source.snippet) item.append(document.createTextNode(` — ${String(source.snippet).slice(0, 360)}`));
+    link.textContent = "↗";
+    link.title = "Open source";
+    link.addEventListener("click", (e) => e.stopPropagation());
+    summary.append(titleSpan, link);
+    details.append(summary);
+    if (source.snippet) {
+      const p = document.createElement("p");
+      p.textContent = String(source.snippet).slice(0, 320);
+      details.append(p);
+    }
+    item.append(details);
     webInfoSources.append(item);
   }
 }
 
 function renderKnowledgeSources(container, sources) {
   container.replaceChildren();
-  for (const source of (Array.isArray(sources) ? sources : []).slice(0, 10)) {
-    const item = element("li", "knowledge-source");
-    const heading = element("strong", "", String(source.reference || source.title || "Document source").slice(0, 300));
-    item.append(heading);
-    if (source.title && source.reference !== source.title) {
-      item.append(document.createTextNode(` · ${String(source.title).slice(0, 240)}`));
-    }
+  for (const source of (Array.isArray(sources) ? sources : []).slice(0, 6)) {
+    const item = element("li", "source-pill-item");
+    const details = document.createElement("details");
+    details.className = "source-pill";
+    const summary = document.createElement("summary");
+    const refText = String(source.reference || source.title || "Document source").slice(0, 90);
+    summary.append(document.createTextNode(refText));
     const href = safeHttpUrl(source.source_uri);
     if (href) {
-      const link = element("a", "", " Open source");
+      const link = element("a", "", "↗");
       link.href = href;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      item.append(link);
+      link.addEventListener("click", (e) => e.stopPropagation());
+      summary.append(link);
     }
+    details.append(summary);
     if (source.excerpt || source.content) {
-      item.append(element("p", "", String(source.excerpt || source.content).slice(0, 1800)));
+      details.append(element("p", "", String(source.excerpt || source.content).slice(0, 600)));
     }
+    item.append(details);
     container.append(item);
   }
 }
@@ -718,24 +735,47 @@ function appendMessage(role, text) {
   messageList.scrollTop = messageList.scrollHeight;
 }
 
+function mergeTranscript(current, fragment) {
+  const f = String(fragment || "").trim();
+  if (!f) return current || "";
+  if (!current) return f;
+  if (f.startsWith(current)) return f;
+  if (current.startsWith(f) || current.endsWith(f)) return current;
+  return `${current} ${f}`;
+}
+
+function commitPartial(role) {
+  const item = partialMessages[role];
+  if (!item) return;
+  item.classList.remove("partial");
+  partialMessages[role] = null;
+}
+
 function setPartial(role, text, final) {
-  if (partialMessage) {
-    partialMessage.remove();
-    partialMessage = null;
+  if (!messageList) return;
+  const key = role === "user" ? "user" : "assistant";
+  const otherKey = key === "user" ? "assistant" : "user";
+  commitPartial(otherKey);
+
+  const clean = String(text || "").trim();
+  if (!clean && !partialMessages[key]) return;
+
+  let item = partialMessages[key];
+  if (!item) {
+    item = document.createElement("li");
+    item.className = `message-item ${key} partial`;
+    const bubble = document.createElement("div");
+    bubble.className = "message-bubble";
+    bubble.textContent = clean;
+    item.append(bubble);
+    messageList.append(item);
+    partialMessages[key] = item;
+  } else if (clean) {
+    const bubble = item.querySelector(".message-bubble");
+    if (bubble) bubble.textContent = mergeTranscript(bubble.textContent, clean);
   }
-  if (final) {
-    appendMessage(role, text);
-    return;
-  }
-  if (!text || !messageList) return;
-  const item = document.createElement("li");
-  item.className = `message-item ${role === "user" ? "user" : "assistant"} partial`;
-  const bubble = document.createElement("div");
-  bubble.className = "message-bubble";
-  bubble.textContent = text;
-  item.append(bubble);
-  messageList.append(item);
-  partialMessage = item;
+  if (final) commitPartial(key);
+  messageList.scrollTop = messageList.scrollHeight;
 }
 
 function clearPlayback() {
@@ -855,10 +895,14 @@ function openSocket() {
         lookupEpoch = 0;
         setStatus("Listening · speak naturally", "live");
       }
-      if (message.type === "web_sources") showWebSources(message);
+      if (message.type === "web_sources") {
+        showWebSources(message);
+        voiceBlob?.triggerRipple();
+      }
       if (message.type === "knowledge_sources") {
-        if (voiceKnowledgeStatus) voiceKnowledgeStatus.textContent = message.results?.length ? `Retrieved ${message.results.length} workspace passage(s).` : "No relevant workspace document passages were found.";
+        if (voiceKnowledgeStatus) voiceKnowledgeStatus.textContent = message.results?.length ? `Retrieved ${message.results.length} workspace passage(s) (click to inspect).` : "No relevant workspace document passages were found.";
         renderKnowledgeSources(voiceKnowledgeSources, message.results);
+        voiceBlob?.triggerRipple();
       }
       if (message.type === "workspace_history") {
         const taskCount = message.tasks?.length || 0;
@@ -866,8 +910,10 @@ function openSocket() {
         if (voiceKnowledgeStatus) {
           voiceKnowledgeStatus.textContent = `Workspace history: ${taskCount} matching task(s), ${execCount} execution(s).`;
         }
+        voiceBlob?.triggerRipple();
       }
       if (message.type === "workspace_created" && message.workspace) {
+        voiceBlob?.triggerRipple();
         await loadWorkspaces();
         if (workspacePlanner) await workspacePlanner.refreshWorkspaces();
         await loadDashboard();
@@ -886,6 +932,8 @@ function openSocket() {
         setStatus("Listening · GEVAX stopped", "live");
       }
       if (message.type === "turn_complete") {
+        commitPartial("user");
+        commitPartial("assistant");
         firstAudioAt = 0;
         window.turnStartedAt = 0;
         setStatus("Listening · speak naturally", "live");
