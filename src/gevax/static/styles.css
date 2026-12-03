@@ -1922,12 +1922,13 @@ input:focus, textarea:focus, select:focus {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: radial-gradient(circle at 75% 22%, rgba(59, 130, 246, 0.14), transparent 45%),
-              radial-gradient(circle at 20% 80%, rgba(6, 182, 212, 0.10), transparent 45%),
+  background: radial-gradient(circle at 72% 38%, rgba(59, 130, 246, 0.10), transparent 42%),
+              radial-gradient(circle at 50% 82%, rgba(124, 58, 237, 0.12), transparent 50%),
               #000000;
   display: flex;
   flex-direction: column;
-  padding: 28px 48px;
+  justify-content: space-between;
+  padding: 24px 48px 32px;
   overflow-y: auto;
 }
 
@@ -1939,17 +1940,50 @@ input:focus, textarea:focus, select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1200px;
+  max-width: 1180px;
   width: 100%;
   margin: 0 auto;
+  gap: 16px;
+}
+
+.landing-pill-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(12, 12, 16, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-card);
+}
+
+.landing-nav-item {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.landing-nav-item:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 820px) {
+  .landing-pill-nav { display: none; }
 }
 
 .landing-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 800;
-  font-size: 1.05rem;
+  font-weight: 700;
+  font-size: 1rem;
   letter-spacing: -0.02em;
 }
 
@@ -1958,53 +1992,100 @@ input:focus, textarea:focus, select:focus {
   gap: 10px;
 }
 
-.landing-hero {
-  max-width: 1200px;
+.landing-hero-split {
+  max-width: 1180px;
   width: 100%;
   margin: auto;
-  padding: 48px 0 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: 32px;
+  padding: 24px 0;
 }
 
-.landing-kicker {
-  font-size: 0.72rem;
-  letter-spacing: 0.12em;
-  font-weight: 700;
-  color: var(--accent-teal);
+@media (max-width: 900px) {
+  .landing-hero-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.landing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  background: rgba(14, 14, 20, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 500;
 }
 
 .landing-headline {
-  font-size: clamp(2.2rem, 4.8vw, 3.8rem);
-  font-weight: 800;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  margin-top: 12px;
-  color: #ffffff;
+  font-size: clamp(2.4rem, 4.8vw, 4.1rem);
+  font-weight: 500;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  margin-top: 18px;
+  background: linear-gradient(180deg, #ffffff 35%, #9ca3af 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .landing-sub {
-  max-width: 600px;
+  max-width: 520px;
   margin-top: 16px;
   color: var(--text-secondary);
-  font-size: 1rem;
+  font-size: 0.98rem;
+  line-height: 1.6;
 }
 
 .landing-cta-row {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 24px;
+  margin-top: 26px;
+}
+
+.landing-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.landing-cube-stage {
+  width: 380px;
+  height: 340px;
+  max-width: 100%;
+}
+
+.landing-horizon {
+  max-width: 900px;
+  width: 100%;
+  height: 1px;
+  margin: 4px auto 18px;
+  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.75), rgba(6, 182, 212, 0.85), rgba(139, 92, 246, 0.75), transparent);
+  box-shadow: 0 0 28px rgba(124, 58, 237, 0.55);
 }
 
 .landing-pillars {
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 16px;
-  margin-top: 40px;
+}
+
+.landing-pillar {
+  margin-bottom: 0;
+  padding: 18px 20px;
 }
 
 .landing-pillar h4 {
   margin: 6px 0;
-  font-size: 1rem;
+  font-size: 0.96rem;
+  font-weight: 600;
 }
 
 .weather-neu-card {

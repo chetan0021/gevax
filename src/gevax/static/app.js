@@ -1,3 +1,4 @@
+import * as THREE from "/assets/vendor/three.module.js";
 import { VoiceBlob } from "./voice-blob.js";
 import { WorkspacePlanner } from "./workspace-planner.js";
 import { WorkflowCanvas } from "./workflow-canvas.js";
@@ -1682,10 +1683,69 @@ function initLanding() {
 
   if (sessionStorage.getItem("gevax:entered") === "1" || location.hash) {
     landing.hidden = true;
+    return;
+  }
+
+  // Lightweight 3D Obsidian Geometric Cube (Resend-inspired, stops on enter)
+  let cubeRaf = null;
+  let renderer = null;
+  const cubeHost = document.querySelector("#landing-3d-cube");
+  if (cubeHost && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    try {
+      const w = cubeHost.clientWidth || 380;
+      const h = cubeHost.clientHeight || 340;
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 100);
+      camera.position.set(0, 0.3, 6.2);
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      cubeHost.replaceChildren(renderer.domElement);
+
+      const group = new THREE.Group();
+      const geo = new THREE.BoxGeometry(0.68, 0.68, 0.68);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x0b0b10,
+        metalness: 0.88,
+        roughness: 0.18,
+      });
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.25 });
+      const edgeGeo = new THREE.EdgesGeometry(geo);
+      for (let x = -1; x <= 1; x++) {
+        for (let y = -1; y <= 1; y++) {
+          for (let z = -1; z <= 1; z++) {
+            const cubie = new THREE.Mesh(geo, mat);
+            cubie.position.set(x * 0.74, y * 0.74, z * 0.74);
+            cubie.add(new THREE.LineSegments(edgeGeo, edgeMat));
+            group.add(cubie);
+          }
+        }
+      }
+      group.rotation.set(0.42, -0.58, 0.14);
+      scene.add(group);
+
+      const key = new THREE.DirectionalLight(0xffffff, 2.8);
+      key.position.set(4, 6, 5);
+      const rimCyan = new THREE.PointLight(0x06b6d4, 5.5, 14);
+      rimCyan.position.set(-4, 2, 3);
+      const rimViolet = new THREE.PointLight(0x7c3aed, 4.5, 14);
+      rimViolet.position.set(3, -3, 2);
+      scene.add(key, rimCyan, rimViolet);
+
+      const spin = () => {
+        cubeRaf = requestAnimationFrame(spin);
+        group.rotation.y += 0.0045;
+        group.rotation.x += 0.0018;
+        renderer.render(scene, camera);
+      };
+      spin();
+    } catch { /* fallback cleanly if WebGL unavailable */ }
   }
 
   const enter = (targetView) => {
     sessionStorage.setItem("gevax:entered", "1");
+    if (cubeRaf) cancelAnimationFrame(cubeRaf);
+    renderer?.dispose();
     landing.hidden = true;
     navigateTo(targetView || "voice");
   };
@@ -1694,6 +1754,10 @@ function initLanding() {
   document.querySelector("#landing-cta-voice")?.addEventListener("click", () => enter("voice"));
   document.querySelector("#landing-enter-overview")?.addEventListener("click", () => enter("dashboard"));
   document.querySelector("#landing-cta-workflows")?.addEventListener("click", () => enter("workflows"));
+  document.querySelector("#landing-nav-voice")?.addEventListener("click", () => enter("voice"));
+  document.querySelector("#landing-nav-knowledge")?.addEventListener("click", () => enter("knowledge"));
+  document.querySelector("#landing-nav-workflows")?.addEventListener("click", () => enter("workflows"));
+  document.querySelector("#landing-nav-frontline")?.addEventListener("click", () => enter("tasks"));
 }
 
 // Startup Initialization

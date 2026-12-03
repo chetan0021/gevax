@@ -19,40 +19,55 @@
 
   <!-- Pitch-Black Editorial Landing Entry -->
   <section id="gevax-landing" class="landing-screen" aria-label="Welcome to GEVAX">
-    <div class="landing-nav">
+    <header class="landing-nav">
       <div class="landing-brand">
         <span id="landing-logo"></span>
         <span>GEVAX</span>
       </div>
+      <nav class="landing-pill-nav" aria-label="Landing Sections">
+        <button type="button" class="landing-nav-item" id="landing-nav-voice">Voice</button>
+        <button type="button" class="landing-nav-item" id="landing-nav-knowledge">Knowledge</button>
+        <button type="button" class="landing-nav-item" id="landing-nav-workflows">Workflows</button>
+        <button type="button" class="landing-nav-item" id="landing-nav-frontline">Frontline</button>
+      </nav>
       <div class="landing-nav-actions">
-        <button type="button" class="btn secondary btn-sm" id="landing-enter-overview">Open Overview</button>
-        <button type="button" class="btn primary btn-sm" id="landing-try-voice">Try Voice Demo →</button>
+        <button type="button" class="btn secondary btn-sm" id="landing-enter-overview">Overview</button>
+        <button type="button" class="btn primary btn-sm" id="landing-try-voice">Launch Studio →</button>
+      </div>
+    </header>
+
+    <div class="landing-hero-split">
+      <div class="landing-copy">
+        <span class="landing-badge">Gemini Live · From Conversation to Execution</span>
+        <h2 class="landing-headline">Voice for<br />enterprise execution.</h2>
+        <p class="landing-sub">Speak naturally in English, Hindi, or Kannada. GEVAX retrieves grounded knowledge, draws live mind maps, and orchestrates approval-gated workflows.</p>
+        <div class="landing-cta-row">
+          <button type="button" class="btn primary" id="landing-cta-voice">Try Voice Assistant →</button>
+          <button type="button" class="btn secondary" id="landing-cta-workflows">Explore Workflows</button>
+        </div>
+      </div>
+      <div class="landing-visual">
+        <div id="landing-3d-cube" class="landing-cube-stage" aria-hidden="true"></div>
       </div>
     </div>
-    <div class="landing-hero">
-      <span class="landing-kicker">ENTERPRISE VOICE-TO-EXECUTION PLATFORM</span>
-      <h2 class="landing-headline">From spoken intent<br />to verified execution.</h2>
-      <p class="landing-sub">Multilingual Gemini Live voice intelligence, grounded PGVector knowledge maps, and approval-gated workflow automation.</p>
-      <div class="landing-cta-row">
-        <button type="button" class="btn primary" id="landing-cta-voice">Try Voice Assistant →</button>
-        <button type="button" class="btn secondary" id="landing-cta-workflows">Explore Workflows</button>
+
+    <div class="landing-horizon" aria-hidden="true"></div>
+
+    <div class="landing-pillars">
+      <div class="card landing-pillar">
+        <span class="kpi-label">PS1 · Knowledge</span>
+        <h4>Live Knowledge Maps</h4>
+        <p class="hint">Multilingual SOP retrieval with progressive SVG mind maps and verified citations.</p>
       </div>
-      <div class="landing-pillars">
-        <div class="card landing-pillar">
-          <span class="kpi-label">PS1 · Knowledge</span>
-          <h4>Live Knowledge Maps</h4>
-          <p class="hint">English, Hindi &amp; Hinglish SOP retrieval with progressive SVG mind maps and citations.</p>
-        </div>
-        <div class="card landing-pillar">
-          <span class="kpi-label">PS2 · Automation</span>
-          <h4>Approval-Gated DAGs</h4>
-          <p class="hint">Voice-to-workflow orchestration with separation of duties and idempotent execution.</p>
-        </div>
-        <div class="card landing-pillar">
-          <span class="kpi-label">PS3 · Frontline</span>
-          <h4>Isolated Case Handoff</h4>
-          <p class="hint">Workspace-scoped frontline cases, tasks, and supervisor escalations.</p>
-        </div>
+      <div class="card landing-pillar">
+        <span class="kpi-label">PS2 · Automation</span>
+        <h4>Approval-Gated DAGs</h4>
+        <p class="hint">Voice-to-workflow planning with separation of duties and idempotent execution.</p>
+      </div>
+      <div class="card landing-pillar">
+        <span class="kpi-label">PS3 · Frontline</span>
+        <h4>Isolated Case Handoff</h4>
+        <p class="hint">Workspace-scoped frontline cases, tasks, and supervisor escalations.</p>
       </div>
     </div>
   </section>
