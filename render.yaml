@@ -7,6 +7,8 @@ services:
     startCommand: uvicorn gevax.main:app --app-dir src --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
       - key: GEVAX_ENV
         value: development
       - key: GEVAX_SINGLE_USER_MODE
