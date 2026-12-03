@@ -337,6 +337,32 @@ def test_single_user_development_mode_is_loopback_only(client):
         remote.close()
 
 
+def test_demo_session_cookie_allows_hosted_demo_clients(client):
+    from fastapi.testclient import TestClient
+
+    from gevax.config import Settings
+
+    client.app.state.settings = Settings(
+        environment="development",
+        auth_secret="test-secret-that-is-long-enough",
+        single_user_mode=True,
+        demo_user_email="owner@test.local",
+        demo_workspace_name="Test workspace",
+    )
+    assert client.get("/v1/workflows").status_code == 200
+
+    remote = TestClient(client.app, client=("192.0.2.10", 50000))
+    try:
+        assert remote.get("/v1/workflows").status_code == 403
+        login = remote.post("/v1/auth/demo-session")
+        assert login.status_code == 200
+        assert "gevax_session" in remote.cookies
+        allowed = remote.get("/v1/workflows")
+        assert allowed.status_code == 200
+    finally:
+        remote.close()
+
+
 def test_agent_instructions_and_config_are_persisted(client):
     created = client.post(
         "/v1/agents",

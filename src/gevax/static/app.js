@@ -1742,7 +1742,8 @@ function initLanding() {
     } catch { /* fallback cleanly if WebGL unavailable */ }
   }
 
-  const enter = (targetView) => {
+  const enter = async (targetView) => {
+    await ensureDemoSession();
     sessionStorage.setItem("gevax:entered", "1");
     if (cubeRaf) cancelAnimationFrame(cubeRaf);
     renderer?.dispose();
@@ -1760,6 +1761,15 @@ function initLanding() {
   document.querySelector("#landing-nav-frontline")?.addEventListener("click", () => enter("tasks"));
 }
 
+async function ensureDemoSession() {
+  try {
+    await fetch("/v1/auth/demo-session", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch { /* ignore network errors; local loopback still works without cookie */ }
+}
+
 // Startup Initialization
 document.addEventListener("DOMContentLoaded", async () => {
   initLanding();
@@ -1768,6 +1778,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const kmapMount = document.querySelector("#kmap-mount");
   const kmapInspector = document.querySelector("#kmap-inspector");
   if (kmapMount) knowledgeMap = new KnowledgeMap(kmapMount, kmapInspector);
+  await ensureDemoSession();
   await refreshAllWorkspaceViews();
   await loadFrontlineCases();
   initWorkflowEditor();

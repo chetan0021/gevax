@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -94,7 +94,7 @@ from gevax.models import (
     Workspace,
     WorkspaceTask,
 )
-from gevax.security import Principal, current_principal, issue_token, require_admin, verify_password
+from gevax.security import Principal, current_principal, issue_token, require_admin, resolve_demo_owner, verify_password
 from gevax.services import (
     TOOL_CATALOG,
     DomainError,
@@ -235,6 +235,29 @@ def dev_token(data: TokenRequest, request: Request, session: Session = Depends(g
     return TokenResponse(
         access_token=issue_token(user, request.app.state.settings),
         expires_in=request.app.state.settings.token_ttl_seconds,
+    )
+
+
+@app.post("/v1/auth/demo-session", response_model=TokenResponse, tags=["auth"])
+def demo_session(request: Request, response: Response, session: Session = Depends(get_session)):
+    settings = request.app.state.settings
+    if settings.environment != "development" or not settings.single_user_mode:
+        raise HTTPException(status_code=404, detail="Not found")
+    user = resolve_demo_owner(session, settings)
+    token = issue_token(user, settings)
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(
+        key="gevax_session",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        max_age=settings.token_ttl_seconds,
+        path="/",
+    )
+    return TokenResponse(
+        access_token=token,
+        expires_in=settings.token_ttl_seconds,
     )
 
 
