@@ -455,13 +455,15 @@ async function loadKnowledgeDocuments() {
 
 async function loadDashboard() {
   try {
-    const [readyRes, workspaces, connections, approvals, executions, docs] = await Promise.all([
+    const [readyRes, workspaces, connections, approvals, executions, docs, cases, tasks] = await Promise.all([
       fetch("/readyz").then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch("/v1/workspaces").then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch("/v1/integrations/connections").then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch("/v1/approvals").then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch("/v1/executions").then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch("/v1/knowledge/documents").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/cases").then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("/v1/tasks").then((r) => (r.ok ? r.json() : [])).catch(() => []),
     ]);
 
     const svcEl = document.querySelector("#dash-service-status");
@@ -531,6 +533,47 @@ async function loadDashboard() {
             element("span", `badge ${ex.status === "succeeded" ? "configured" : ex.status === "failed" ? "failed" : "pending"}`, ex.status)
           );
           dashExecList.append(row);
+        }
+      }
+    }
+
+    const dashAppList = document.querySelector("#dash-approvals-list");
+    if (dashAppList) {
+      dashAppList.replaceChildren();
+      if (!pendingApprovals.length) {
+        dashAppList.append(element("p", "hint", "No approvals pending operator review."));
+      } else {
+        for (const ap of pendingApprovals.slice(0, 5)) {
+          const row = element("div", "dash-row");
+          row.append(
+            element("span", "", ap.comment || `Approval ${ap.id.slice(0, 8)}`),
+            element("span", "badge pending", ap.status)
+          );
+          dashAppList.append(row);
+        }
+      }
+    }
+
+    const dashFrontlineList = document.querySelector("#dash-frontline-list");
+    if (dashFrontlineList) {
+      dashFrontlineList.replaceChildren();
+      if (!cases.length && !tasks.length) {
+        dashFrontlineList.append(element("p", "hint", "No frontline cases or tasks in this workspace yet."));
+      } else {
+        for (const c of cases.slice(0, 4)) {
+          const row = element("div", "dash-row");
+          row.append(
+            element("span", "", `[${c.priority}] ${c.title}`),
+            element("span", `badge ${c.status === "escalated" ? "pending" : "configured"}`, c.status)
+          );
+          dashFrontlineList.append(row);
+        }
+        if (!cases.length) {
+          for (const t of tasks.slice(0, 4)) {
+            const row = element("div", "dash-row");
+            row.append(element("span", "", t.title), element("span", "badge configured", "task"));
+            dashFrontlineList.append(row);
+          }
         }
       }
     }
@@ -835,6 +878,8 @@ function openSocket() {
           workflowVoiceTranscriptAvailable = true;
           workflowVoiceButton.disabled = false;
         }
+        const handoffBtn = document.querySelector("#voice-handoff-workflow");
+        if (handoffBtn && sessionId) handoffBtn.disabled = false;
       }
       if (message.type === "interrupted") {
         clearPlayback();
@@ -1001,41 +1046,169 @@ async function stopSession() {
   if (voiceBlob) voiceBlob.setState("idle");
 }
 
-function initNavigation() {
-  const links = document.querySelectorAll(".nav-link[data-view]");
+function setWorkflowTab(tabName) {
+  document.querySelectorAll("[data-workflow-tab]").forEach((btn) => {
+    const active = btn.dataset.workflowTab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  const studio = document.querySelector("#workflows-tab-studio");
+  const execs = document.querySelector("#workflows-tab-executions");
+  if (studio) studio.hidden = tabName !== "studio";
+  if (execs) execs.hidden = tabName !== "executions";
+  if (tabName === "executions") void loadExecutionHistory();
+}
+
+function setFrontlineTab(tabName) {
+  document.querySelectorAll("[data-frontline-tab]").forEach((btn) => {
+    const active = btn.dataset.frontlineTab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  const casesTab = document.querySelector("#frontline-tab-cases");
+  const tasksTab = document.querySelector("#frontline-tab-tasks");
+  if (casesTab) casesTab.hidden = tabName !== "cases";
+  if (tasksTab) tasksTab.hidden = tabName !== "tasks";
+}
+
+function navigateTo(rawView, { pushHash = true } = {}) {
+  let view = rawView || "voice";
+  let workflowSubtab = null;
+  if (view === "overview") view = "dashboard";
+  if (view === "frontline") view = "tasks";
+  if (view === "executions") {
+    view = "workflows";
+    workflowSubtab = "executions";
+  }
+
+  const links = document.querySelectorAll(".nav-link[data-view], .nav-secondary-btn[data-view]");
   const titleEl = document.querySelector("#page-title");
 
-  links.forEach(link => {
+  links.forEach((l) => l.classList.toggle("active", l.dataset.view === view));
+  document.querySelectorAll(".view-section").forEach((sec) => sec.classList.remove("active"));
+  const activeSec = document.querySelector(`#view-${view}`);
+  if (activeSec) activeSec.classList.add("active");
+
+  if (view === "workflows") setWorkflowTab(workflowSubtab || "studio");
+  if (view === "tasks") {
+    void loadFrontlineCases();
+    void refreshWorkspaceTasks();
+  }
+
+  const titles = {
+    voice: "Voice Assistant",
+    dashboard: "Operational Overview",
+    workspaces: "Workspaces & Intelligent Planning",
+    workflows: workflowSubtab === "executions" ? "Workflows · Execution History" : "Workflows & DAG Studio",
+    integrations: "Integrations",
+    knowledge: "Knowledge Base",
+    approvals: "Approval Centre",
+    tasks: "Frontline Operations",
+    settings: "Settings & Diagnostics",
+  };
+  if (titleEl) titleEl.textContent = titles[view] || "GEVAX";
+  if (view === "dashboard") void loadDashboard();
+  if (view === "settings") void loadDiagnostics();
+
+  const sidebar = document.querySelector("#app-sidebar");
+  const mobileBtn = document.querySelector("#mobile-nav-toggle");
+  if (sidebar?.classList.contains("mobile-open")) {
+    sidebar.classList.remove("mobile-open");
+    mobileBtn?.setAttribute("aria-expanded", "false");
+  }
+
+  if (pushHash) {
+    const hashTarget = workflowSubtab === "executions" ? "#executions" : view === "dashboard" ? "#overview" : view === "tasks" ? "#frontline" : `#${view}`;
+    if (location.hash !== hashTarget) history.pushState(null, "", hashTarget);
+  }
+}
+
+function initNavigation() {
+  document.querySelectorAll(".nav-link[data-view], .nav-secondary-btn[data-view]").forEach((link) => {
     link.addEventListener("click", (e) => {
       e.preventDefault();
-      const view = link.dataset.view;
-
-      links.forEach(l => l.classList.remove("active"));
-      link.classList.add("active");
-
-      document.querySelectorAll(".view-section").forEach(sec => {
-        sec.classList.remove("active");
-      });
-      const activeSec = document.querySelector(`#view-${view}`);
-      if (activeSec) activeSec.classList.add("active");
-
-      const titles = {
-        voice: "Voice Assistant",
-        dashboard: "Operational Overview",
-        workspaces: "Workspaces & Intelligent Planning",
-        workflows: "Workflow Studio & DAG Automation",
-        integrations: "Integration Marketplace",
-        knowledge: "Workspace Knowledge Base",
-        approvals: "Approval Centre",
-        tasks: "Workspace Tasks",
-        executions: "Execution History",
-        settings: "Settings & Diagnostics",
-      };
-      if (titleEl) titleEl.textContent = titles[view] || "GEVAX";
-      if (view === "dashboard") void loadDashboard();
-      if (view === "executions") void loadExecutionHistory();
-      if (view === "settings") void loadDiagnostics();
+      navigateTo(link.dataset.view);
     });
+  });
+  document.querySelectorAll("[data-jump-view]").forEach((btn) => {
+    btn.addEventListener("click", () => navigateTo(btn.dataset.jumpView));
+  });
+  document.querySelectorAll("[data-workflow-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setWorkflowTab(btn.dataset.workflowTab));
+  });
+  document.querySelectorAll("[data-frontline-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => setFrontlineTab(btn.dataset.frontlineTab));
+  });
+
+  const sidebar = document.querySelector("#app-sidebar");
+  const collapseBtn = document.querySelector("#sidebar-collapse-btn");
+  collapseBtn?.addEventListener("click", () => {
+    const collapsed = sidebar.classList.toggle("collapsed");
+    collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    collapseBtn.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  });
+  const mobileBtn = document.querySelector("#mobile-nav-toggle");
+  mobileBtn?.addEventListener("click", () => {
+    const open = sidebar.classList.toggle("mobile-open");
+    mobileBtn.setAttribute("aria-expanded", String(open));
+  });
+
+  window.addEventListener("hashchange", () => {
+    const hashView = location.hash.replace(/^#/, "");
+    if (hashView) navigateTo(hashView, { pushHash: false });
+  });
+  const initial = location.hash.replace(/^#/, "");
+  if (initial) navigateTo(initial, { pushHash: false });
+}
+
+function applyOnboardingPreferences(prefs) {
+  const mode = prefs?.mode || "Assist";
+  const purpose = prefs?.purpose || "Workflow Automation";
+  const modeEl = document.querySelector("#active-mode-label");
+  const topbarMode = document.querySelector("#topbar-mode-text");
+  const settingsMode = document.querySelector("#settings-mode-summary");
+  if (modeEl) modeEl.textContent = `${mode} Mode`;
+  if (topbarMode) topbarMode.textContent = mode;
+  if (settingsMode) settingsMode.textContent = `${mode} Mode · ${purpose}`;
+}
+
+function initOnboarding() {
+  const modal = document.querySelector("#onboarding-modal");
+  const savedRaw = localStorage.getItem("gevax:preferences");
+  const saved = savedRaw ? JSON.parse(savedRaw) : null;
+  applyOnboardingPreferences(saved);
+
+  const openModal = () => {
+    if (!modal) return;
+    if (saved) {
+      if (document.querySelector("#onb-purpose")) document.querySelector("#onb-purpose").value = saved.purpose || "Workflow Automation";
+      if (document.querySelector("#onb-mode")) document.querySelector("#onb-mode").value = saved.mode || "Assist";
+      if (document.querySelector("#onb-language")) document.querySelector("#onb-language").value = saved.language || "English / Hindi / Hinglish";
+      if (document.querySelector("#onb-context")) document.querySelector("#onb-context").value = saved.context || "";
+    }
+    modal.hidden = false;
+  };
+  const closeModal = () => { if (modal) modal.hidden = true; };
+
+  document.querySelector("#open-onboarding-btn")?.addEventListener("click", openModal);
+  document.querySelector("#settings-open-onboarding")?.addEventListener("click", openModal);
+  document.querySelector("#onboarding-close")?.addEventListener("click", closeModal);
+  document.querySelector("#onboarding-skip")?.addEventListener("click", () => {
+    if (!localStorage.getItem("gevax:preferences")) {
+      localStorage.setItem("gevax:preferences", JSON.stringify({ mode: "Assist", purpose: "Workflow Automation", skipped: true }));
+    }
+    closeModal();
+  });
+  document.querySelector("#onboarding-save")?.addEventListener("click", () => {
+    const prefs = {
+      purpose: document.querySelector("#onb-purpose")?.value || "Workflow Automation",
+      mode: document.querySelector("#onb-mode")?.value || "Assist",
+      language: document.querySelector("#onb-language")?.value || "English / Hindi / Hinglish",
+      context: document.querySelector("#onb-context")?.value?.trim() || "",
+    };
+    localStorage.setItem("gevax:preferences", JSON.stringify(prefs));
+    applyOnboardingPreferences(prefs);
+    closeModal();
   });
 }
 
@@ -1043,11 +1216,17 @@ function initNavigation() {
 if (startButton) startButton.addEventListener("click", startSession);
 if (stopButton) stopButton.addEventListener("click", stopSession);
 
+document.querySelector("#voice-handoff-workflow")?.addEventListener("click", () => {
+  navigateTo("workflows");
+  setWorkflowTab("studio");
+  if (sessionId) void generateWorkflowDraft({ fromVoice: true });
+});
+
 document.querySelector("#dash-open-marketplace")?.addEventListener("click", () => {
-  document.querySelector('.nav-link[data-view="integrations"]')?.click();
+  navigateTo("integrations");
 });
 document.querySelector("#dash-open-executions")?.addEventListener("click", () => {
-  document.querySelector('.nav-link[data-view="executions"]')?.click();
+  navigateTo("executions");
 });
 
 document.querySelector("#ws-selector")?.addEventListener("change", async (e) => {
@@ -1335,6 +1514,7 @@ document.querySelector("#workflow-history")?.addEventListener("click", () => loa
 // Startup Initialization
 document.addEventListener("DOMContentLoaded", async () => {
   initNavigation();
+  initOnboarding();
   await refreshAllWorkspaceViews();
   await loadFrontlineCases();
   initWorkflowEditor();
